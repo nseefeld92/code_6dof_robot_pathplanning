@@ -119,8 +119,9 @@ Raw planner paths are jagged: RRT zig-zags and A\* makes one-joint-at-a-time
    A few rounds turn the corners into curves made of many short segments.
 
 Every new move is collision-checked, so the smoothed path is exactly as safe as the raw
-one, and it is never longer. Choose `none`, `shortcut` or `shortcut+round` in the GUI
-("Path smoothing") or with `run_benchmark.py --smoothing ...`. The benchmark always
+one, and it is never longer. In the GUI, smoothing is a separate step after planning
+("Smooth path" button), so you can review the raw path first. In the benchmark choose
+`none`, `shortcut` or `shortcut+round` with `run_benchmark.py --smoothing ...`. The benchmark always
 records the raw cost *and* the smoothed cost, plus the smoothing time and collision
 checks, separately from the planning time.
 
@@ -156,19 +157,24 @@ and shortcut is labeled inside the GUI itself. The control panel has three parts
 * **Tabs** (left):
   * **Plan & watch**
     1. *Scenario and planner*: pick the scene and planner (radio buttons are built
-       from the registry, so new planners appear automatically). Set the time limit,
-       the **path smoothing** method and the planner's settings (hover over **(?)**
-       for an explanation). Then **Plan** (Enter) or **Cancel** (Esc).
+       from the registry, so new planners appear automatically). Set the time limit
+       and the planner's settings (hover over **(?)** for an explanation). Then
+       **Plan** (Enter) or **Cancel** (Esc). Planning gives the **raw** path.
     2. *Watch the search*: **Play / Pause** (Space), **Restart** (R) and **Jump to
        end** (E) replay the search, showing the tree growing, rejected tries and
        better paths appearing. At 1× a whole search replays in about 10 s. The
        **Speed** slider (0.1× to 10×) is used by both replays.
     3. *Follow the path*: **Step back / forward** (B / N), **Play path** (P), **|<<**
        (back to the start), and the **Slide along path** slider. Drag it to put the
-       arm anywhere on the path. A smoothed path has many short segments, so the arm
-       slides continuously rather than jumping between a few waypoints.
-    4. *What to show*: toggle the search tree (T), rejected tries (X), the start/goal
-       ghost arms (G), the path, the raw (unsmoothed) path and the 3-D text label.
+       arm anywhere on the path. The arm slides continuously along it. **Follow**
+       (F) switches between the raw and the smoothed path (once there is one).
+    4. *Smooth the path (after reviewing it)*: smoothing is a separate step. Review the
+       raw path first, then choose a method and press **Smooth path** (S). The arm then
+       follows the smoothed path (solid green) and the raw one is shown pale and dashed
+       for comparison; switch **Follow** back to compare them. Pressing Smooth again
+       (e.g. with another method) always starts from the raw path.
+    5. *What to show*: toggle the search tree (T), rejected tries (X), the start/goal
+       ghost arms (G), the path, the other (not followed) path and the 3-D text label.
        Also caps how many tree lines are drawn in 3-D. The flat view always shows
        everything.
 
@@ -187,8 +193,8 @@ and shortcut is labeled inside the GUI itself. The control panel has three parts
 flat view. The flat view re-fits itself to whatever space it gets.
 
 Colors: **blue** see-through arm and dot = START, **red** see-through arm and dot =
-GOAL, orange = search tree, crimson = rejected tries, green = path (smoothed), pale
-dashed green = raw planner path before smoothing.
+GOAL, orange = search tree, crimson = rejected tries, solid green = the path the arm
+follows, pale dashed green = the other path (raw or smoothed) for comparison.
 3-D camera: Ctrl + left-drag rotates, Ctrl + middle-drag pans, the wheel zooms.
 
 > Planning runs in a background thread, so the windows never freeze. GUI timings can

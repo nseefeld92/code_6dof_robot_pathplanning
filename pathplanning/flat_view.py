@@ -6,8 +6,8 @@ planner explored we compute where the robot's TOOL TIP would be (x, y, z in mete
 and draw that instead:
     orange lines/dots : the search tree (a line from each node's parent to the node)
     red x's           : rejected tries (poses or moves that collided)
-    green line        : the final path of the tool tip (smoothed)
-    pale dashed line  : the raw planner path before smoothing
+    green line        : the path of the tool tip
+    pale dashed line  : a second path for comparison (e.g. the raw path before smoothing)
     blue / red dots   : start / goal tool positions
     grey rectangles   : obstacles seen from above / from the side
     grey square       : the robot base at (0, 0)
@@ -37,9 +37,10 @@ PANELS = [("Top view (looking down)", 0, 1, "X [m]", "Y [m]", (-1.0, 1.0)),
 
 
 class FlatView:
-    def __init__(self, figure, stacked=False):
+    def __init__(self, figure, stacked=False, other_label="raw path (before smoothing)"):
         """Create the two panels on a matplotlib Figure.
-        stacked=False puts them side by side; True puts the side view under the top view."""
+        stacked=False puts them side by side; True puts the side view under the top view.
+        other_label is the legend text for the pale dashed comparison path."""
         self.fig = figure
         # "Constrained" layout keeps titles and labels from overlapping and re-fits the
         # panels automatically whenever the figure is resized (e.g. the GUI's divider).
@@ -75,7 +76,7 @@ class FlatView:
             self.reject_dots.append(ax.scatter([], [], s=10, marker="x", linewidths=0.7,
                                                color=REJECT_COLOR, zorder=2, label="rejected try"))
             self.raw_path_lines.append(ax.plot([], [], "--", color=RAW_PATH_COLOR, linewidth=1.8,
-                                               zorder=4, label="raw path (before smoothing)")[0])
+                                               zorder=4, label=other_label)[0])
             self.path_lines.append(ax.plot([], [], color=PATH_COLOR, linewidth=2.5,
                                            zorder=4, label="final path")[0])
             self.start_dots.append(ax.scatter([], [], s=90, color=START_COLOR, edgecolors="white",
@@ -120,8 +121,8 @@ class FlatView:
         for k, (_t, h, v, _x, _y, _l) in enumerate(PANELS):
             self.path_lines[k].set_data(points[:, h], points[:, v])
 
-    def set_raw_path(self, points):
-        """The raw planner path, drawn pale and dashed behind the smoothed one."""
+    def set_other_path(self, points):
+        """A comparison path, drawn pale and dashed behind the main one."""
         points = np.asarray(points, dtype=float).reshape(-1, 3)
         for k, (_t, h, v, _x, _y, _l) in enumerate(PANELS):
             self.raw_path_lines[k].set_data(points[:, h], points[:, v])

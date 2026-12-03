@@ -71,7 +71,7 @@ def main():
                 view.set_path(world.tool_path(result.path))
             else:
                 smoothed, info = smooth_path(world, result.path, args.smoothing)
-                view.set_raw_path(world.tool_path(result.path))
+                view.set_other_path(world.tool_path(result.path))
                 view.set_path(world.tool_path(smoothed))
                 outcome += f", smoothed {info['cost']:.2f} rad"
         view.set_title(f"{result.planner} on '{args.scenario}' - tool-tip positions of every explored pose "

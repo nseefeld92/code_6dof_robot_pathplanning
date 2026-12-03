@@ -7,7 +7,8 @@ The control panel (app.py) decides WHAT to show; this file knows HOW to show it:
     - small spheres at the start (blue) and goal (red) tool tips
     - the search tree (thin orange lines between tool-tip positions)
     - rejected tries (small crimson dots)
-    - the path of the tool tip (thick green line; the raw path before smoothing thin and pale)
+    - the path of the tool tip (thick green line), and the other path (raw or smoothed)
+      thin and pale
     - one line of text floating above the robot (planner, time, cost)
 
 PyBullet "debug items" (lines, points, text) are the cheap way to draw extra things.
@@ -155,16 +156,16 @@ class Scene3D:
         self.reject_ids.append(p.addUserDebugPoints(pts, [REJECT_RGB] * len(pts), 3,
                                                     physicsClientId=self.client))
 
-    def draw_path(self, points, raw=False):
-        """Replace the green tool-path line (raw=True: the thin pale raw-path line)."""
-        old = self.raw_path_ids if raw else self.path_ids
+    def draw_path(self, points, pale=False):
+        """Replace the green tool-path line (pale=True: the thin pale 'other path' line)."""
+        old = self.raw_path_ids if pale else self.path_ids
         for i in old:
             p.removeUserDebugItem(i, physicsClientId=self.client)
         new = []
-        color, width = (RAW_PATH_RGB, 1.5) if raw else (PATH_RGB, 3)
+        color, width = (RAW_PATH_RGB, 1.5) if pale else (PATH_RGB, 3)
         for a, b in zip(points[:-1], points[1:]):
             new.append(p.addUserDebugLine(a, b, color, width, physicsClientId=self.client))
-        if raw:
+        if pale:
             self.raw_path_ids = new
         else:
             self.path_ids = new
