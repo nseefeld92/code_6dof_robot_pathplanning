@@ -118,12 +118,24 @@ Raw planner paths are jagged: RRT zig-zags and A\* makes one-joint-at-a-time
    1/4 of the way along its neighbouring segments, if the new chord is collision-free.
    A few rounds turn the corners into curves made of many short segments.
 
-Every new move is collision-checked, so the smoothed path is exactly as safe as the raw
-one, and it is never longer. In the GUI, smoothing is a separate step after planning
-("Smooth path" button), so you can review the raw path first. In the benchmark choose
-`none`, `shortcut` or `shortcut+round` with `run_benchmark.py --smoothing ...`. The benchmark always
-records the raw cost *and* the smoothed cost, plus the smoothing time and collision
-checks, separately from the planning time.
+Every new move is collision-checked, and the smoothed path is never longer than the raw one.
+
+**Safety gap (default 1 cm).** The collision check only tests one pose every 0.05 rad,
+so a move can clip the corner of a box *between* two tested poses for a split second.
+Raw planner paths rarely do (they are short random steps), but shortcutting does: the
+long, string-tight moves skim right past obstacle corners. So every pose tested *along* a
+new smoothed move must stay at least the gap away from obstacles and the floor. Moves
+that lie on the original path keep the normal test, and a move's end pose only has to be
+collision-free (the shelf goal is ~2 mm from the shelf). In a tight spot the smoothed path
+therefore just follows the raw path. Re-checking at 10× finer resolution (57 paths, all
+scenarios and planners): no gap → 11 paths with a hidden collision; 1 cm → 0, for paths
+only ~1% longer. This is a measured result, not a proof.
+
+In the GUI, smoothing is a separate step after planning ("Smooth path" button, with a
+"Safety gap" box), so you can review the raw path first. In the benchmark choose
+`none`, `shortcut` or `shortcut+round` with `run_benchmark.py --smoothing ...` and the gap
+with `--smoothing-gap CM`. The benchmark always records the raw cost *and* the smoothed
+cost, plus the smoothing time and collision checks, separately from the planning time.
 
 **All planners stop at a time limit** (`--time-limit`, or the GUI's "Time limit" box).
 It is fine for A\* to fail or time out: that *is* the curse-of-dimensionality result.
@@ -169,7 +181,8 @@ and shortcut is labeled inside the GUI itself. The control panel has three parts
        arm anywhere on the path. The arm slides continuously along it. **Follow**
        (F) switches between the raw and the smoothed path (once there is one).
     4. *Smooth the path (after reviewing it)*: smoothing is a separate step. Review the
-       raw path first, then choose a method and press **Smooth path** (S). The arm then
+       raw path first, then choose a method and the safety gap (see section 4, "Path
+       smoothing") and press **Smooth path** (S). The arm then
        follows the smoothed path (solid green) and the raw one is shown pale and dashed
        for comparison; switch **Follow** back to compare them. Pressing Smooth again
        (e.g. with another method) always starts from the raw path.
@@ -222,6 +235,7 @@ What is measured per run:
 | path_cost_rad | sum of joint-space distances along the path (rad), i.e. how much the joints rotate |
 | tool_path_m | distance the tool tip travels (meters), easier to picture |
 | smoothed_cost_rad, smoothing_s, smoothing_checks | path cost after smoothing, and the extra time and collision checks smoothing took (not part of time_s) |
+| smoothing_gap_cm | the safety gap smoothing kept (`--smoothing-gap`) |
 | collision_checks | single-pose collision checks: the hardware-independent measure of **time** |
 | nodes_stored | poses kept in memory: the measure of **space** |
 | peak_memory_kb | measured peak memory (only with `--memory`, which slows Python down) |
@@ -275,9 +289,12 @@ angles in degrees). `check_setup.py` checks them.
 * **Joint limits clamped to ±180°** (the real UR5e allows ±360°), so A\*'s grid is
   finite. The same limits are used for every planner.
 * **Simplified robot geometry:** cylinders with the real UR5e link lengths. There is
-  no gripper, and collisions are checked with zero safety margin.
+  no gripper. The planners check collisions with zero safety margin (only smoothing
+  adds a gap, see section 4, "Path smoothing").
 * **Motion checking** tests one pose every 0.05 rad along a move, so very thin
-  obstacles could be missed.
+  obstacles could be missed, or a corner clipped between two tested poses. This was
+  measured: 0 of 57 raw paths did that at 10× finer resolution; smoothing needs its
+  safety gap to get to 0 as well.
 * **Brute-force nearest neighbor** (O(n) per query) for readability; a k-d tree would
   give O(log n).
 * **RRT\* neighbor radius** follows r = γ(log n / n)^(1/6) but is capped at

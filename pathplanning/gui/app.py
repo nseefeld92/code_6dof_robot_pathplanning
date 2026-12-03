@@ -409,6 +409,18 @@ class PlannerApp:
                       "shortcut+round = also round off the corners. Every move of the result is "
                       "collision-checked, and it is never longer than the raw path.")
         ttk.Button(row, text="Smooth path [S]", command=self.smooth_current_path).pack(side="left", padx=(8, 0))
+        row = ttk.Frame(box)
+        row.pack(anchor="w", pady=(4, 0))
+        ttk.Label(row, text="Safety gap (cm):").pack(side="left")
+        self.smooth_gap_var = tk.StringVar(value="1.0")
+        ttk.Spinbox(row, from_=0.0, to=5.0, increment=0.5, textvariable=self.smooth_gap_var,
+                    width=5).pack(side="left", padx=4)
+        hint = ttk.Label(row, text="(?)", foreground="#1f4fe0", cursor="question_arrow")
+        hint.pack(side="left")
+        Tooltip(hint, "New smoothed moves must stay this far from obstacles and the floor. "
+                      "The collision check only tests a pose every 0.05 rad, so a long straight "
+                      "move that skims a corner can clip it BETWEEN two tested poses for a split "
+                      "second. The gap prevents that. 0 = off (shorter path, but it may clip).")
         self.smooth_label = ttk.Label(box, text="plan a path first", foreground="#555555", wraplength=400,
                                       justify="left")
         self.smooth_label.pack(anchor="w", pady=(4, 0))
@@ -758,14 +770,19 @@ class PlannerApp:
         method = self.smoothing_var.get()
         # The planner thread is finished, so its world is free for collision checks.
         # Smoothing takes only milliseconds, so it runs right here.
-        path, info = smooth_path(self.planning_world, self.raw_path, method)
+        try:
+            gap_cm = max(0.0, float(self.smooth_gap_var.get()))
+        except ValueError:
+            gap_cm = 1.0
+            self.smooth_gap_var.set("1.0")
+        path, info = smooth_path(self.planning_world, self.raw_path, method, clearance=gap_cm / 100)
         self.smoothed_path, self.smooth_info = path, info
         self.smoothed_xyz = self.planning_world.tool_path(path)
         self.follow_smoothed_button.config(state="normal")
         self.smooth_label.config(text=f"{info['raw_cost']:.2f} -> {info['cost']:.2f} rad "
                                       f"({100 * (1 - info['cost'] / info['raw_cost']):.0f}% shorter), "
                                       f"{len(self.raw_path)} -> {len(path)} waypoints, "
-                                      f"{info['time_s'] * 1000:.0f} ms")
+                                      f"{info['time_s'] * 1000:.0f} ms, {gap_cm:g} cm gap")
         if self.replay is not None and self.search_pos < self.replay.n_events:
             self.search_jump_end()                   # show the finished search behind it
         self.set_followed("smoothed")

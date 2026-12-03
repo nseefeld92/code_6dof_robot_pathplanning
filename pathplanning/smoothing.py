@@ -27,8 +27,27 @@ Two steps (pick them with the `method` argument):
 
 Every move of the returned path is collision-checked exactly as it is (not just
 "it lies on an old free move": the checker tests poses every 0.05 rad, so a piece of a
-free move is re-tested at new spots). So the smoothed path is as safe as the raw one,
-and it is never longer.
+free move is re-tested at new spots). The smoothed path is never longer than the raw one.
+
+SAFETY GAP ("clearance", default 1 cm)
+--------------------------------------
+The collision checker only tests one pose every 0.05 rad, and the arm can clip the
+corner of a box BETWEEN two tested poses for a split second. Raw planner paths rarely
+do that (they are made of short random steps), but shortcutting does: "pulling the
+string tight" makes long straight moves that skim right past obstacle corners -- exactly
+where such a hidden collision can be.
+So smoothing asks for more than "not touching": every tested pose of a new move must
+stay at least `clearance` meters away from obstacles and the floor. Then the arm would
+have to move that far between two tested poses to hit anything.
+Two exceptions keep smoothing from giving up in tight spots:
+  * the END pose of a move only has to be collision-free -- it is a waypoint and may
+    sit in a tight spot (the shelf goal pose is only ~2 mm from the shelf);
+  * a move that lies ON the original path keeps the normal "not touching" test: the
+    planner already accepted it, and sometimes there is no room for anything else.
+So in a tight spot the smoothed path simply follows the raw path, and it smooths
+everywhere else.
+(Self-collision keeps the normal "not touching" test: some arm links sit within a
+few millimeters of each other by design.)
 
 methods: "none", "shortcut", "shortcut+round"
 
@@ -43,6 +62,53 @@ import numpy as np
 from .results import path_length
 
 METHODS = ["none", "shortcut", "shortcut+round"]
+DEFAULT_CLEARANCE = 0.01      # meters (1 cm) -- see "SAFETY GAP" above
+
+
+def lies_on_segment(x, p, q, tol=1e-9):
+    """True if point x lies on the straight segment p -> q (in joint space)."""
+    d = q - p
+    length2 = float(np.dot(d, d))
+    if length2 == 0.0:
+        return bool(np.linalg.norm(x - p) <= tol)
+    t = float(np.dot(x - p, d)) / length2          # where x projects onto the segment
+    if t < -tol or t > 1 + tol:
+        return False
+    return bool(np.linalg.norm(p + t * d - x) <= tol)
+
+
+class MoveChecker:
+    """Decides whether one straight move a -> b is allowed in the smoothed path.
+
+      * A move that lies ON the original (raw) path: normal check ("not touching").
+        The planner already accepted that move, and near tight spots smoothing may
+        have no choice but to keep it.
+      * Any NEW move (a shortcut or a rounded corner): every tested pose on the way
+        must keep the safety gap. Only the END pose just has to be collision-free:
+        it is a waypoint, and it may sit in a tight spot (like the shelf goal).
+    """
+
+    def __init__(self, world, raw_path, clearance):
+        self.world = world
+        self.raw = [np.array(q, dtype=float) for q in raw_path]
+        self.clearance = clearance
+
+    def on_raw_path(self, a, b):
+        return any(lies_on_segment(a, p, q) and lies_on_segment(b, p, q)
+                   for p, q in zip(self.raw[:-1], self.raw[1:]))
+
+    def __call__(self, a, b):
+        world = self.world
+        if self.clearance <= 0 or self.on_raw_path(a, b):
+            return world.is_motion_free(a, b)
+        # Same stepping as RobotWorld.is_motion_free, but with the gap on the way.
+        if not world.within_limits(b):
+            return False
+        n_steps = max(1, int(np.ceil(np.max(np.abs(b - a)) / world.edge_resolution)))
+        for i in range(1, n_steps):
+            if not world.is_pose_free(a + (i / n_steps) * (b - a), self.clearance):
+                return False
+        return world.is_pose_free(b)
 
 
 def densify(path, spacing):
@@ -55,18 +121,18 @@ def densify(path, spacing):
     return points
 
 
-def shortcut(world, path, spacing=0.1):
+def shortcut(move_ok, path, spacing=0.1):
     """Greedy shortcutting: from each kept point, jump to the farthest point that can be
-    reached in a straight collision-free move."""
+    reached in a straight allowed move. move_ok = a MoveChecker."""
     points = densify(path, spacing)
     result = [points[0]]
     i = 0
     last = len(points) - 1
     while i < last:
-        # Try the farthest point first, then closer ones. The neighbour (i + 1) is always
-        # reachable because it lies on the original (collision-free) path.
+        # Try the farthest point first, then closer ones. The neighbour (i + 1) is
+        # normally reachable because it lies on the original (collision-free) path.
         for j in range(last, i, -1):
-            if world.is_motion_free(points[i], points[j]):
+            if move_ok(points[i], points[j]):
                 result.append(points[j])
                 i = j
                 break
@@ -78,12 +144,12 @@ def shortcut(world, path, spacing=0.1):
     return result
 
 
-def all_moves_free(world, path):
-    """True if every straight move of the path passes the collision check."""
-    return all(world.is_motion_free(a, b) for a, b in zip(path[:-1], path[1:]))
+def all_moves_ok(move_ok, path):
+    """True if every straight move of the path is allowed."""
+    return all(move_ok(a, b) for a, b in zip(path[:-1], path[1:]))
 
 
-def round_corners(world, path, passes=4, cut=0.25):
+def round_corners(move_ok, path, passes=4, cut=0.25):
     """Chaikin corner cutting with collision checks (see the top of this file)."""
     path = [np.array(q, dtype=float) for q in path]
     for _ in range(passes):
@@ -100,24 +166,26 @@ def round_corners(world, path, passes=4, cut=0.25):
                 # Check the move INTO q1 and the new chord q1-q2. (The collision check
                 # tests poses every 0.05 rad, so even a piece of an old "free" move must
                 # be re-checked: its test poses land in different places.)
-                if world.is_motion_free(new_path[-1], q1) and world.is_motion_free(q1, q2):
+                if move_ok(new_path[-1], q1) and move_ok(q1, q2):
                     new_path.extend([q1, q2])
                     break
             else:
                 new_path.append(c)          # every cut would hit something: keep the corner
         new_path.append(path[-1])
-        # Accept this round only if EVERY move of the new path passes the check;
+        # Accept this round only if EVERY move of the new path is allowed;
         # otherwise keep the previous (fully checked) path and stop rounding.
-        if not all_moves_free(world, new_path):
+        if not all_moves_ok(move_ok, new_path):
             break
         path = new_path
     return path
 
 
-def smooth_path(world, path, method="shortcut+round"):
+def smooth_path(world, path, method="shortcut+round", clearance=DEFAULT_CLEARANCE):
     """Smooth a path. Returns (new_path, info) where info has the time used, the
-    collision checks used and the cost before and after."""
-    info = {"method": method, "raw_cost": path_length(path), "time_s": 0.0, "checks": 0}
+    collision checks used and the cost before and after.
+    clearance = safety gap in meters (see the top of this file); 0 turns it off."""
+    info = {"method": method, "raw_cost": path_length(path), "time_s": 0.0, "checks": 0,
+            "clearance": clearance}
     if method == "none" or len(path) < 3:
         info["cost"] = info["raw_cost"]
         return [np.array(q) for q in path], info
@@ -126,13 +194,14 @@ def smooth_path(world, path, method="shortcut+round"):
 
     checks_before = world.collision_checks
     t0 = time.perf_counter()
-    new_path = shortcut(world, path)
+    move_ok = MoveChecker(world, path, clearance)
+    new_path = shortcut(move_ok, path)
     if method == "shortcut+round":
-        new_path = round_corners(world, new_path)
-    info["time_s"] = time.perf_counter() - t0
-    info["checks"] = world.collision_checks - checks_before
+        new_path = round_corners(move_ok, new_path)
     info["cost"] = path_length(new_path)
     # Safety net: never return something longer, or something that fails the check.
-    if info["cost"] > info["raw_cost"] or not all_moves_free(world, new_path):
+    if info["cost"] > info["raw_cost"] or not all_moves_ok(move_ok, new_path):
         new_path, info["cost"] = [np.array(q) for q in path], info["raw_cost"]
+    info["time_s"] = time.perf_counter() - t0
+    info["checks"] = world.collision_checks - checks_before
     return new_path, info

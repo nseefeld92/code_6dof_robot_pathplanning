@@ -9,7 +9,8 @@ It checks, and prints PASS / FAIL for each:
   2. the robot file loads in PyBullet
   3. every scenario's start and goal poses are collision-free
   4. every registered planner finds a path in the empty scenario
-  5. path smoothing returns a collision-free path that is not longer
+  5. path smoothing returns a collision-free path that is not longer (also re-checked
+     at 10x finer resolution, to catch collisions hidden between checked poses)
 Takes well under a minute.
 """
 
@@ -82,6 +83,11 @@ raw = make_planner("rrt", world, time_limit=10, seed=0).plan(start, goal)
 if raw.success:
     smoothed, info = smooth_path(world, raw.path, "shortcut+round")
     free = all(world.is_motion_free(a, b) for a, b in zip(smoothed[:-1], smoothed[1:]))
+    # Re-check every move 10x finer (0.005 rad) for collisions hiding between checks.
+    fine = RobotWorld(gui=False, edge_resolution=world.edge_resolution / 10)
+    fine.set_obstacles(obstacles)
+    free = free and all(fine.is_motion_free(a, b) for a, b in zip(smoothed[:-1], smoothed[1:]))
+    fine.close()
     ends = np.allclose(smoothed[0], start) and np.allclose(smoothed[-1], goal)
     report(free and ends and info["cost"] <= info["raw_cost"] + 1e-9,
            f"RRT path {info['raw_cost']:.2f} rad -> smoothed {info['cost']:.2f} rad "

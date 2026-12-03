@@ -143,9 +143,13 @@ class RobotWorld:
         return rng.uniform(self.lower, self.upper)
 
     # ------------------------------------------------------------------ collision checks
-    def is_pose_free(self, q):
+    def is_pose_free(self, q, clearance=0.0):
         """THE key function: True if pose q is inside the joint limits and the arm
         touches nothing (obstacles, floor, or itself).
+
+        clearance (meters): also count it as blocked if the arm comes CLOSER than this
+        to an obstacle or the floor. The planners use 0 (touching = blocked); path
+        smoothing asks for a small safety gap (see smoothing.py).
 
         Every planner calls this thousands of times -- it is where most of the
         planning time goes.
@@ -155,10 +159,12 @@ class RobotWorld:
         self.collision_checks += 1
         self.set_pose(q)
 
-        # Robot vs. obstacles and floor. getClosestPoints(..., 0.0) returns the points
-        # where two bodies touch (distance 0). An empty list means "not touching".
+        # Robot vs. obstacles and floor. getClosestPoints(a, b, d) returns the points
+        # where the two bodies are closer than d meters (d = 0: where they touch).
+        # An empty list means "not that close".
         for body in self.obstacle_ids + [self.floor]:
-            for contact in p.getClosestPoints(self.robot, body, 0.0, physicsClientId=self.client):
+            for contact in p.getClosestPoints(self.robot, body, clearance,
+                                              physicsClientId=self.client):
                 # contact[3] = which robot link touched. Link -1 is the base, which sits on
                 # the floor on purpose, so we ignore it.
                 if contact[3] != -1:
@@ -171,7 +177,7 @@ class RobotWorld:
                 return False
         return True
 
-    def is_motion_free(self, q_from, q_to):
+    def is_motion_free(self, q_from, q_to, clearance=0.0):
         """True if moving in a straight line (in joint space) from q_from to q_to is
         collision-free.
 
@@ -179,6 +185,11 @@ class RobotWorld:
         `edge_resolution` radians along the way. Example: if the biggest joint change
         is 1.0 rad and the resolution is 0.05 rad, we check 20 poses.
         q_from is NOT re-checked (the planner already knows it is free).
+
+        A collision can still hide BETWEEN two checked poses: the arm can clip the
+        corner of a box for a split second. `clearance` (meters, see is_pose_free)
+        guards against that by keeping a gap at every checked pose (smoothing.py does
+        this for the new moves it makes).
         """
         if not self.within_limits(q_to):
             return False
@@ -186,7 +197,7 @@ class RobotWorld:
         n_steps = max(1, int(np.ceil(biggest_change / self.edge_resolution)))
         for i in range(1, n_steps + 1):
             t = i / n_steps                                # fraction of the way: 0 < t <= 1
-            if not self.is_pose_free(q_from + t * (q_to - q_from)):
+            if not self.is_pose_free(q_from + t * (q_to - q_from), clearance):
                 return False                               # stop at the first blocked pose
         return True
 

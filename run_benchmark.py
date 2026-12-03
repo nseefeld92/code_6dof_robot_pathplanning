@@ -61,7 +61,7 @@ def parse_settings(set_options):
 
 
 def run_one(world, planner_name, scenario, seed, time_limit, settings, experiment, measure_memory,
-            smoothing="shortcut+round"):
+            smoothing="shortcut+round", smoothing_gap_cm=1.0):
     """Plan once and return a dictionary with every number we record."""
     obstacles, start, goal = get_scenario(scenario)
     planner = make_planner(planner_name, world, time_limit=time_limit, seed=seed, **settings)
@@ -76,7 +76,8 @@ def run_one(world, planner_name, scenario, seed, time_limit, settings, experimen
         tool_m = float(np.sum(np.linalg.norm(np.diff(pts, axis=0), axis=1)))
         # Smoothing is post-processing: it runs after the planner's stopwatch stopped,
         # and has its own time and collision-check counts.
-        smoothed_path, smooth = smooth_path(world, r.path, smoothing)
+        smoothed_path, smooth = smooth_path(world, r.path, smoothing,
+                                            clearance=smoothing_gap_cm / 100)
         smoothed_waypoints = len(smoothed_path)
     return {
         "experiment": experiment, "scenario": scenario,
@@ -85,7 +86,8 @@ def run_one(world, planner_name, scenario, seed, time_limit, settings, experimen
         "path_cost_rad": r.path_cost, "tool_path_m": tool_m, "waypoints": len(r.path),
         "collision_checks": r.collision_checks, "nodes_stored": r.nodes_stored,
         "iterations": r.iterations, "peak_memory_kb": r.peak_memory_kb,
-        "smoothing": smooth["method"], "smoothed_cost_rad": smooth["cost"],
+        "smoothing": smooth["method"], "smoothing_gap_cm": smoothing_gap_cm,
+        "smoothed_cost_rad": smooth["cost"],
         "smoothing_s": smooth["time_s"], "smoothing_checks": smooth["checks"],
         "smoothed_waypoints": smoothed_waypoints,
         "stop_reason": r.stop_reason, "time_limit": time_limit, "settings": r.settings,
@@ -138,6 +140,9 @@ def main():
     ap.add_argument("--quick", action="store_true", help="tiny test run: 2 trials, 10 s limit")
     ap.add_argument("--smoothing", default="shortcut+round", choices=METHODS,
                     help="how each found path is smoothed afterwards (recorded separately)")
+    ap.add_argument("--smoothing-gap", type=float, default=1.0, metavar="CM",
+                    help="safety gap (cm) that new smoothed moves keep from obstacles "
+                         "(see pathplanning/smoothing.py; 0 = off)")
     args = ap.parse_args()
 
     if args.quick:
@@ -175,7 +180,7 @@ def main():
             world.set_obstacles(get_scenario(scenario)[0])
             current_scenario = scenario
         run = run_one(world, name, scenario, seed, args.time_limit, s, experiment, args.memory,
-                      args.smoothing)
+                      args.smoothing, args.smoothing_gap)
         runs.append(run)
         extra = f" step={s['step_size']} {s['heuristic']}" if experiment == "astar_sweep" else f" seed={seed}"
         status = (f"cost {run['path_cost_rad']:.2f} rad -> smoothed {run['smoothed_cost_rad']:.2f}"
