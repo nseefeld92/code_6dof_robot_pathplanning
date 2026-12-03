@@ -51,7 +51,7 @@ class RRTStar(Planner):
         "step_size": (0.2, "max distance (rad) the tree grows per iteration"),
         "goal_bias": (0.1, "chance (0..1) of sampling the goal instead of a random pose"),
         "goal_connect_distance": (0.5, "try to connect to the goal from nodes this close (rad)"),
-        "max_iterations": (5000, "stop after this many iterations (or at the time limit)"),
+        "max_iterations": (5000, "refinement budget: stop after this many iterations once a path exists (the time limit always applies)"),
         "gamma": (5.5, "neighbor-radius constant in r = gamma*(log n / n)^(1/6)"),
         "max_radius": (0.5, "cap on the neighbor radius (rad)"),
         "stop_at_first_solution": (False, "True = stop like RRT once any path is found"),
@@ -82,8 +82,15 @@ class RRTStar(Planner):
         goal_nodes = []          # nodes that can move straight to the goal
         best_cost = np.inf       # cost of the best path found so far
 
-        for _ in range(s["max_iterations"]):
+        while True:
             if self.out_of_time():
+                break
+            # max_iterations is the REFINEMENT budget: it only counts once a path exists.
+            # Until then RRT* keeps searching up to the time limit, exactly like RRT does
+            # (otherwise an unlucky random run could be cut off long before the time limit,
+            # making RRT* look less reliable than RRT, which it is not).
+            if self.iterations >= s["max_iterations"] and goal_nodes:
+                self.stop_reason = "iteration limit"
                 break
             self.iterations += 1
 
@@ -143,10 +150,6 @@ class RRTStar(Planner):
                     self.report_solution(tree.path_to(goal_nodes[k]) + [goal])
                     if s["stop_at_first_solution"]:
                         break
-        else:
-            # This "else" belongs to the for-loop: it runs only if the loop was NOT
-            # stopped by `break`, i.e. all iterations were used.
-            self.stop_reason = "iteration limit"
 
         if not goal_nodes:
             return None
