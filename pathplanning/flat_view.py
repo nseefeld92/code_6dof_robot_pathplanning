@@ -41,6 +41,12 @@ class FlatView:
         """Create the two panels on a matplotlib Figure.
         stacked=False puts them side by side; True puts the side view under the top view."""
         self.fig = figure
+        # "Constrained" layout keeps titles and labels from overlapping and re-fits the
+        # panels automatically whenever the figure is resized (e.g. the GUI's divider).
+        try:
+            figure.set_layout_engine("constrained")       # matplotlib 3.6 and newer
+        except AttributeError:
+            figure.set_constrained_layout(True)          # older matplotlib
         rows, cols = (2, 1) if stacked else (1, 2)
         self.axes = [figure.add_subplot(rows, cols, k + 1) for k in range(2)]
         self.tree_lines, self.node_dots, self.reject_dots = [], [], []
@@ -77,7 +83,6 @@ class FlatView:
             self.goal_dots.append(ax.scatter([], [], s=90, color=GOAL_COLOR, edgecolors="white",
                                              linewidths=1.2, zorder=5, label="goal"))
         self.axes[0].legend(loc="lower left", fontsize=7, framealpha=0.9)
-        figure.tight_layout()
 
     # The helpers below take arrays of (x, y, z) points and give each panel its two columns.
     def set_obstacles(self, boxes):

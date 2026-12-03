@@ -62,6 +62,7 @@ class Scene3D:
         self.raw_path_ids = []
         self.text_id = -1
         self.text = ""
+        self.text_visible = True    # the "text label in 3-D view" checkbox
 
     # ------------------------------------------------------------------ setup helpers
     def _make_ghost(self, rgba):
@@ -125,9 +126,12 @@ class Scene3D:
         self.set_text(self.text)
 
     def set_text(self, text):
-        """The line of text floating above the robot."""
+        """The line of text floating above the robot. (It is placed in the 3-D world, so
+        it can move off-screen when the camera turns; the control panel's Path info box
+        always shows the same numbers.)"""
         self.text = text
-        self.text_id = p.addUserDebugText(text, [-0.5, 0, 1.25], [0.1, 0.1, 0.1], 1.4,
+        shown = text if self.text_visible else ""
+        self.text_id = p.addUserDebugText(shown, [-0.3, 0, 1.3], [0.1, 0.1, 0.1], 1.3,
                                           replaceItemUniqueId=self.text_id, physicsClientId=self.client)
 
     def draw_tree_node(self, node, segment, max_lines):

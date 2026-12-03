@@ -67,6 +67,11 @@ HELP_TEXT = """KEYBOARD (click the control panel or the 3-D window first)
   rotate: Ctrl + left-drag (Alt + left-drag on some PCs)
   pan:    Ctrl + middle-drag      zoom: mouse wheel
 
+LAYOUT
+  Path info (top left) is always visible.
+  Drag the grey bar between the controls and the flat view
+  to give either side more room.
+
 COLORS
   blue see-through arm / dot = START    red see-through arm / dot = GOAL
   solid arm turns RED = that pose is in collision
@@ -132,33 +137,51 @@ class PlannerApp:
         style = ttk.Style(self.root)
         style.configure("Big.TButton", font=("TkDefaultFont", 10, "bold"))
 
-        # Layout: tabs on the left ("Plan & watch", "Manual & poses", "Help"),
-        # the flat view on the right.
-        tabs = ttk.Notebook(self.root)
-        tabs.grid(row=0, column=0, sticky="nsew", padx=4, pady=4)
-        right = ttk.Frame(self.root, padding=4)
-        right.grid(row=0, column=1, sticky="nsew")
-        self.root.columnconfigure(1, weight=1)
-        self.root.rowconfigure(0, weight=1)
-        plan_tab, manual_tab, help_tab = (ttk.Frame(tabs, padding=4) for _ in range(3))
+        # Layout:
+        #   +--------------------------+ || +--------------+
+        #   | Path info (always shown) | || |              |
+        #   |--------------------------| || |  Flat view   |
+        #   | tabs: Plan & watch,      | || |              |
+        #   | Display, Manual, Help    | || |              |
+        #   +--------------------------+ || +--------------+
+        # The "||" is a PanedWindow divider ("sash"): drag it left or right to give
+        # the controls or the flat view more room.
+        paned = tk.PanedWindow(self.root, orient="horizontal", sashwidth=10, sashrelief="raised",
+                               background="#b9c2cc")
+        paned.pack(fill="both", expand=True)
+        left = ttk.Frame(paned, padding=4)
+        right = ttk.Frame(paned, padding=4)
+        paned.add(left, minsize=380, stretch="always")
+        paned.add(right, minsize=260, stretch="always")
+        self.left_pane, self.right_pane = left, right
+
+        self.build_info_panel(left)                   # pinned above the tabs: always visible
+        tabs = ttk.Notebook(left)
+        tabs.pack(fill="both", expand=True)
+        plan_tab, display_tab, manual_tab, help_tab = (ttk.Frame(tabs, padding=4) for _ in range(4))
         tabs.add(plan_tab, text="  Plan & watch  ")
+        tabs.add(display_tab, text="  Display  ")
         tabs.add(manual_tab, text="  Manual control & poses  ")
         tabs.add(help_tab, text="  Help / shortcuts  ")
 
         self.build_plan_box(plan_tab, planner, time_limit)
-        self.build_result_box(plan_tab)
         self.build_search_box(plan_tab)
         self.build_path_box(plan_tab)
-        self.build_show_box(plan_tab)
+        self.build_show_box(display_tab)
         self.build_manual_box(manual_tab)
         self.build_help_box(help_tab)
         self.build_flat_view(right)
 
         self.load_scenario(scenario)
-        # Put the panel at the right edge of the screen so it sits beside the 3-D window.
+        # Size the window to fit the taller side (plus room for longer results), no
+        # taller than the screen, and put it at the right edge of the screen so it
+        # sits beside the 3-D window.
         self.root.update_idletasks()
-        x = max(0, self.root.winfo_screenwidth() - self.root.winfo_reqwidth() - 10)
-        self.root.geometry(f"+{x}+0")
+        width = self.left_pane.winfo_reqwidth() + self.right_pane.winfo_reqwidth() + 14
+        height = max(self.left_pane.winfo_reqheight(), self.right_pane.winfo_reqheight()) + 60
+        height = min(height, self.root.winfo_screenheight() - 80)
+        x = max(0, self.root.winfo_screenwidth() - width - 10)
+        self.root.geometry(f"{width}x{height}+{x}+0")
         self.root.after(30, self.tick)
 
     # =====================================================================
@@ -218,16 +241,54 @@ class PlannerApp:
         self.cancel_button.pack(side="left", padx=6)
         self.on_planner_changed()
 
-    def build_result_box(self, parent):
-        box = ttk.LabelFrame(parent, text=" 2. Result ", padding=6)
-        box.pack(fill="x", pady=3)
-        self.result_label = ttk.Label(box, text="Press Plan.", wraplength=360, justify="left", width=52)
-        self.result_label.pack(anchor="w")
-        self.status_label = ttk.Label(box, text="", wraplength=360, justify="left", foreground="#1f4fe0", width=52)
-        self.status_label.pack(anchor="w", pady=(4, 0))
+    def build_info_panel(self, parent):
+        """The 'Path info' box. It sits ABOVE the tabs, so it stays visible whatever tab
+        is open and however the 3-D camera is turned."""
+        box = ttk.LabelFrame(parent, text=" Path info (always visible) ", padding=6)
+        box.pack(fill="x", pady=(0, 4))
+        rows = [("planner", "Planner"), ("time", "Planning time"), ("cost", "Path cost"),
+                ("waypoints", "Waypoints"), ("search", "Search size"), ("stop", "Stop reason"),
+                ("arm", "Arm on path")]
+        self.info_vars = {}
+        for r, (key, label) in enumerate(rows):
+            ttk.Label(box, text=label + ":", foreground="#555555").grid(row=r, column=0, sticky="nw", padx=(0, 8))
+            var = tk.StringVar(value="-")
+            ttk.Label(box, textvariable=var, wraplength=330, justify="left").grid(row=r, column=1, sticky="w")
+            self.info_vars[key] = var
+        box.columnconfigure(1, weight=1)
+        self.status_label = ttk.Label(box, text="", wraplength=420, justify="left", foreground="#1f4fe0")
+        self.status_label.grid(row=len(rows), column=0, columnspan=2, sticky="w", pady=(4, 0))
+
+    def show_result_info(self):
+        """Fill the Path info box from the last result (or with dashes)."""
+        v = self.info_vars
+        for var in v.values():
+            var.set("-")
+        r = self.result
+        if r is None:
+            v["planner"].set(f"{PLANNERS[self.planner_var.get()].LABEL} on '{self.scenario}' (press Plan)")
+            return
+        v["planner"].set(f"{r.planner} on '{self.scenario}'")
+        first = ""
+        if r.success and r.first_solution_s < 0.95 * r.time_s:
+            first = f"  (first path at {r.first_solution_s:.2f} s)"
+        v["time"].set(f"{r.time_s:.2f} s{first}")
+        v["search"].set(f"{r.nodes_stored:,} nodes, {r.collision_checks:,} collision checks")
+        v["stop"].set(r.stop_reason)
+        if not r.success:
+            v["cost"].set("no path found")
+            return
+        info = self.smooth_info
+        if info is not None and info["method"] != "none":
+            v["cost"].set(f"{info['raw_cost']:.2f} raw -> {info['cost']:.2f} smoothed rad "
+                          f"(+{info['time_s'] * 1000:.0f} ms)")
+            v["waypoints"].set(f"{len(self.raw_path)} raw  ->  {len(self.path)} smoothed")
+        else:
+            v["cost"].set(f"{r.path_cost:.2f} rad (not smoothed)")
+            v["waypoints"].set(f"{len(self.path)}")
 
     def build_search_box(self, parent):
-        box = ttk.LabelFrame(parent, text=" 3. Watch the search (replay) ", padding=6)
+        box = ttk.LabelFrame(parent, text=" 2. Watch the search (replay) ", padding=6)
         box.pack(fill="x", pady=3)
         row = ttk.Frame(box)
         row.pack(anchor="w")
@@ -249,7 +310,7 @@ class PlannerApp:
         self.speed_label.pack(side="left")
 
     def build_path_box(self, parent):
-        box = ttk.LabelFrame(parent, text=" 4. Follow the path (arm motion) ", padding=6)
+        box = ttk.LabelFrame(parent, text=" 3. Follow the path (arm motion) ", padding=6)
         box.pack(fill="x", pady=3)
         row = ttk.Frame(box)
         row.pack(anchor="w")
@@ -269,18 +330,20 @@ class PlannerApp:
         self.path_label.pack(anchor="w", pady=(4, 0))
 
     def build_show_box(self, parent):
-        box = ttk.LabelFrame(parent, text=" 5. Show ", padding=6)
+        box = ttk.LabelFrame(parent, text=" What to show ", padding=6)
         box.pack(fill="x", pady=3)
         self.show_tree = tk.BooleanVar(value=True)
         self.show_rejected = tk.BooleanVar(value=False)
         self.show_ghosts = tk.BooleanVar(value=True)
         self.show_path = tk.BooleanVar(value=True)
         self.show_raw = tk.BooleanVar(value=True)
+        self.show_text = tk.BooleanVar(value=True)
         grid = ttk.Frame(box)
         grid.pack(anchor="w")
         for i, (text, var) in enumerate([("search tree [T]", self.show_tree), ("rejected tries [X]", self.show_rejected),
                                          ("start/goal ghosts [G]", self.show_ghosts), ("path", self.show_path),
-                                         ("raw path (before smoothing)", self.show_raw)]):
+                                         ("raw path (before smoothing)", self.show_raw),
+                                         ("text label in 3-D view", self.show_text)]):
             ttk.Checkbutton(grid, text=text, variable=var, command=self.on_show_changed).grid(
                 row=i // 2, column=i % 2, sticky="w", padx=(0, 10))
         row = ttk.Frame(box)
@@ -333,11 +396,14 @@ class PlannerApp:
         box = ttk.LabelFrame(parent, text=" Flat view (tool-tip positions) ", padding=4)
         box.pack(fill="both", expand=True)
         self.flat_box = box
+        # Pack the button first (at the bottom) so it never gets squeezed out.
+        ttk.Button(box, text="Save flat view as PNG", command=self.save_flat_view).pack(side="bottom", anchor="e")
         self.figure = Figure(figsize=(4.6, 7.6), dpi=90)
         self.flat = FlatView(self.figure, stacked=True)
         self.canvas = FigureCanvasTkAgg(self.figure, master=box)
         self.canvas.get_tk_widget().pack(fill="both", expand=True)
-        ttk.Button(box, text="Save flat view as PNG", command=self.save_flat_view).pack(anchor="e")
+        # (When the divider is dragged the figure resizes and re-fits itself:
+        # FlatView uses matplotlib's "constrained" layout.)
 
     # =====================================================================
     # Scenario, start and goal
@@ -411,6 +477,8 @@ class PlannerApp:
         name = self.planner_var.get()
         cls = PLANNERS[name]
         self.planner_desc.config(text=cls.DESCRIPTION)
+        if hasattr(self, "info_vars") and self.result is None:
+            self.show_result_info()
         for child in self.settings_frame.winfo_children():
             child.destroy()
         vars_ = self.setting_vars.setdefault(name, {})
@@ -512,12 +580,8 @@ class PlannerApp:
         if self.path:
             steps = [np.linalg.norm(b - a) for a, b in zip(self.path[:-1], self.path[1:])]
             self.path_cum = np.concatenate([[0.0], np.cumsum(steps)])
-        text = self.result.summary() + f"\nstop reason: {self.result.stop_reason}"
+        self.show_result_info()
         info = self.smooth_info
-        if info is not None and info["method"] != "none":
-            text += (f"\nsmoothed ({info['method']}): {info['raw_cost']:.2f} -> {info['cost']:.2f} rad, "
-                     f"{len(self.path)} waypoints, {info['time_s'] * 1000:.0f} ms, {info['checks']:,} checks")
-        self.result_label.config(text=text)
         if self.result.success:
             short = f"{self.result.planner}: {self.result.time_s:.2f} s, cost {self.result.path_cost:.2f} rad"
             if info is not None and info["method"] != "none":
@@ -538,7 +602,7 @@ class PlannerApp:
         self.search_pos = 0.0
         self.scene.text = ""
         self.scene.clear_drawings()
-        self.result_label.config(text="Press Plan.")
+        self.show_result_info()
         self.flat_dirty = True
 
     # =====================================================================
@@ -612,6 +676,8 @@ class PlannerApp:
 
     def on_show_changed(self):
         self.scene.set_ghosts_visible(self.show_ghosts.get())
+        self.scene.text_visible = self.show_text.get()
+        self.scene.set_text(self.scene.text)
         if self.replay is not None:
             self.redraw_search(int(self.search_pos))
         self.flat_dirty = True
@@ -817,6 +883,9 @@ class PlannerApp:
             self.path_label.config(text=f"waypoint {self.waypoint_index() + 1} / {len(self.path)}   "
                                         f"{self.path_pos:.2f} / {total:.2f} rad traveled")
             self.path_slider_var.set(self.path_pos / total if total > 0 else 0.0)
+            percent = 100.0 * self.path_pos / total if total > 0 else 0.0
+            self.info_vars["arm"].set(f"{percent:.0f}%  ({self.path_pos:.2f} / {total:.2f} rad, "
+                                      f"waypoint {self.waypoint_index() + 1}/{len(self.path)})")
         else:
             self.path_label.config(text="no path yet")
 

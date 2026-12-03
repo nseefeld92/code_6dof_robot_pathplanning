@@ -77,7 +77,6 @@ def main():
         view.set_title(f"{result.planner} on '{args.scenario}' - tool-tip positions of every explored pose "
                        f"({replay.n_nodes:,} nodes, {replay.n_rejects:,} rejected, "
                        f"{result.time_s:.2f} s, {outcome})")
-        fig.tight_layout()
         path = os.path.join(out_dir, f"tree_{args.scenario}_{name}.png")
         fig.savefig(path, dpi=150)
         plt.close(fig)

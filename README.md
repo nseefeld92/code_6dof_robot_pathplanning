@@ -145,35 +145,42 @@ python run_gui.py                                   # defaults: single_box, RRT*
 python run_gui.py --scenario shelf --planner astar --time-limit 60
 ```
 
-Two windows open: the **PyBullet 3-D view** and the **Control Panel**. The panel has
-three tabs, and every control and shortcut is labeled inside the GUI itself:
+Two windows open: the **PyBullet 3-D view** and the **Control Panel**. Every control
+and shortcut is labeled inside the GUI itself. The control panel has three parts:
 
-* **Plan & watch**
-  1. *Scenario and planner*: pick the scene and planner (radio buttons are built from
-     the registry, so new planners appear automatically). Set the time limit and the
-     planner's settings (hover over **(?)** for an explanation). Then **Plan** (Enter)
-     or **Cancel** (Esc).
-  2. *Result*: planning time, first-path time, cost, waypoints, nodes, collision checks.
-     The 3-D window shows the time and cost too.
-  3. *Watch the search*: **Play / Pause** (Space), **Restart** (R) and **Jump to end**
-     (E) replay the search, showing the tree growing, rejected tries and better paths
-     appearing. At 1× a whole search replays in about 10 s.
-  4. *Follow the path*: **Step back / forward** (B / N), **Play path** (P), **|<<**
-     (back to the start), and the **Slide along path** slider. Drag it to put the arm
-     anywhere on the path. A smoothed path has many short segments, so the arm slides
-     continuously rather than jumping between a few waypoints.
-  5. *Show*: toggle the search tree (T), rejected tries (X), the start/goal ghost arms
-     (G) and the path. Also caps how many tree lines are drawn in 3-D. The flat view
-     always shows everything.
-  * **Speed** slider: 0.1× to 10×, used by both replays.
-* **Manual control & poses**: **Manual mode** (M) makes the arm follow six joint
-  sliders (degrees). The arm turns **red** when the pose collides. Buttons set
-  START / GOAL from the sliders, take the arm's current pose as START (to plan onward
-  after playing a path), show the START / GOAL pose, or reset to the scenario. The
-  start and goal angles and tool positions are listed.
-* **Help / shortcuts**: all keys, camera controls and color meanings.
-* **Flat view** (right side): the top and side views of the tool-tip positions of
-  every explored pose, updated live. **Save flat view as PNG** saves it for slides.
+* **Path info** (top left, *always visible* whatever tab is open): planner and scene,
+  planning time (and first-path time), raw → smoothed path cost and smoothing time,
+  waypoints, search size (nodes, collision checks), stop reason, and where the arm
+  is on the path (% and radians). The 3-D window's text label can drift off-screen
+  when you turn the camera; this box always shows the same numbers.
+* **Tabs** (left):
+  * **Plan & watch**
+    1. *Scenario and planner*: pick the scene and planner (radio buttons are built
+       from the registry, so new planners appear automatically). Set the time limit,
+       the **path smoothing** method and the planner's settings (hover over **(?)**
+       for an explanation). Then **Plan** (Enter) or **Cancel** (Esc).
+    2. *Watch the search*: **Play / Pause** (Space), **Restart** (R) and **Jump to
+       end** (E) replay the search, showing the tree growing, rejected tries and
+       better paths appearing. At 1× a whole search replays in about 10 s. The
+       **Speed** slider (0.1× to 10×) is used by both replays.
+    3. *Follow the path*: **Step back / forward** (B / N), **Play path** (P), **|<<**
+       (back to the start), and the **Slide along path** slider. Drag it to put the
+       arm anywhere on the path. A smoothed path has many short segments, so the arm
+       slides continuously rather than jumping between a few waypoints.
+  * **Display**: toggle the search tree (T), rejected tries (X), the start/goal
+    ghost arms (G), the path, the raw (unsmoothed) path and the 3-D text label. Also
+    caps how many tree lines are drawn in 3-D. The flat view always shows everything.
+  * **Manual control & poses**: **Manual mode** (M) makes the arm follow six joint
+    sliders (degrees). The arm turns **red** when the pose collides. Buttons set
+    START / GOAL from the sliders, take the arm's current pose as START (to plan
+    onward after playing a path), show the START / GOAL pose, or reset to the
+    scenario. The start and goal angles and tool positions are listed.
+  * **Help / shortcuts**: all keys, camera controls and color meanings.
+* **Flat view** (right): the top and side views of the tool-tip positions of every
+  explored pose, updated live. **Save flat view as PNG** saves it for slides.
+
+**Resize the two sides:** drag the grey divider bar between the controls and the
+flat view. The flat view re-fits itself to whatever space it gets.
 
 Colors: **blue** see-through arm and dot = START, **red** see-through arm and dot =
 GOAL, orange = search tree, crimson = rejected tries, green = path (smoothed), pale
@@ -280,5 +287,6 @@ angles in degrees). `check_setup.py` checks them.
 | `pip install pybullet` fails on Windows | Install "Microsoft C++ Build Tools" → "Desktop development with C++", or reuse the old project's `.venv` |
 | `No module named tkinter` | Linux/Jetson: `sudo apt install python3-tk`. Windows: re-run the Python installer and tick "tcl/tk". |
 | GUI windows overlap | Drag them apart; the panel opens at the right edge of the screen |
+| Flat view too small or too big | Drag the grey divider between the controls and the flat view |
 | 3-D view is slow with a big tree | Lower "max tree lines in 3-D" in the Show box |
 | A\* "time limit" | Expected in the hard scene. Try `step_size` 0.3 to 0.4, or a longer time limit. |
