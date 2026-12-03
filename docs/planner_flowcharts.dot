@@ -1,0 +1,46 @@
+// The main loop of each planner. Re-draw with:  dot -Tpng planner_flowcharts.dot -o planner_flowcharts.png
+digraph flow {
+  graph [rankdir=TB, fontname="Inter", fontsize=14, nodesep=0.3, ranksep=0.28, pad=0.3, bgcolor="white", newrank=true,
+         label=<<b>How each planner works</b>  (one pass of the loop; every planner also stops at its time limit)>, labelloc=t];
+  node  [shape=box, style="rounded,filled", fillcolor="white", fontname="Inter", fontsize=10.5, color="#8a8a8a", margin="0.12,0.06", width=2.6];
+  edge  [color="#666666", arrowsize=0.6, fontname="Inter", fontsize=9, fontcolor="#444444"];
+
+  subgraph cluster_a {
+    label=<<b>A*</b>  (grid in joint space)>; style="rounded"; color="#257de0"; fontcolor="#257de0";
+    a1 [label="put START cell in the\npriority queue (open list)"];
+    a2 [label="pop the cell with smallest\nf = g (cost so far) + h (guess to goal)"];
+    a3 [shape=diamond, style="filled", fillcolor="#fff4e0", color="#f2a600", label="within 1 step of\nGOAL and straight\nmove is free?", width=1.9, height=1.0, margin=0];
+    a4 [label="try the 12 neighbors\n(+/- one step on one joint)"];
+    a5 [label="move collision-free and cheaper?\n-> store g, parent, push to queue"];
+    a6 [label="DONE: follow parents\nback to START", fillcolor="#e3f6e6", color="#118a2b"];
+    a1 -> a2 -> a3; a3 -> a6 [label=" yes"]; a3 -> a4 [label=" no"]; a4 -> a5; a5 -> a2 [constraint=false, label=" loop"];
+  }
+
+  subgraph cluster_r {
+    label=<<b>RRT</b>  (random tree)>; style="rounded"; color="#f47230"; fontcolor="#f47230";
+    r1 [label="tree = { START }"];
+    r2 [label="SAMPLE a random pose\n(GOAL 10% of the time)"];
+    r3 [label="NEAREST tree node\nto the sample"];
+    r4 [label="STEER: step at most\nstep_size toward it -> q_new"];
+    r5 [shape=diamond, style="filled", fillcolor="#fff4e0", color="#f2a600", label="move to q_new\ncollision-free?", width=1.9, height=0.9, margin=0];
+    r6 [label="add q_new to the tree\n(parent = nearest node)"];
+    r7 [shape=diamond, style="filled", fillcolor="#fff4e0", color="#f2a600", label="close to GOAL and\nstraight move free?", width=1.9, height=0.9, margin=0];
+    r8 [label="DONE at the\nFIRST path", fillcolor="#e3f6e6", color="#118a2b"];
+    r1 -> r2 -> r3 -> r4 -> r5; r5 -> r6 [label=" yes"]; r5 -> r2 [label=" no (rejected)", constraint=false];
+    r6 -> r7; r7 -> r8 [label=" yes"]; r7 -> r2 [label=" no", constraint=false];
+  }
+
+  subgraph cluster_s {
+    label=<<b>RRT*</b>  and  <b>Informed RRT*</b>>; style="rounded"; color="#00b894"; fontcolor="#00a383";
+    s1 [label="tree = { START }"];
+    s2 [label="SAMPLE a random pose\nInformed RRT*: once a path of cost c\nexists, sample only inside the ellipsoid\nwhere a shorter path is possible", fillcolor="#efeafd", color="#6a4ce2"];
+    s3 [label="NEAREST + STEER -> q_new\n(same as RRT)"];
+    s4 [label="CHOOSE PARENT: of the nodes within\nradius r, the one giving the cheapest\ncollision-free route from START"];
+    s5 [label="REWIRE: neighbors that become cheaper\nby going through q_new switch parent\n(their subtree costs are updated)"];
+    s6 [label="q_new reaches GOAL? -> remember it;\nkeep the cheapest path so far"];
+    s7 [shape=diamond, style="filled", fillcolor="#fff4e0", color="#f2a600", label="iterations or\ntime used up?", width=1.9, height=0.9, margin=0];
+    s8 [label="DONE: best path found\n(it keeps improving = \"anytime\")", fillcolor="#e3f6e6", color="#118a2b"];
+    s1 -> s2 -> s3 -> s4 -> s5 -> s6 -> s7; s7 -> s8 [label=" yes"]; s7 -> s2 [label=" no", constraint=false];
+  }
+  {rank=same; a1; r1; s1;}
+}

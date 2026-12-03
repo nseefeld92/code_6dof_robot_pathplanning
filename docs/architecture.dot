@@ -1,0 +1,49 @@
+// Inside the engine: how the modules in pathplanning/ fit together (top = uses, bottom = is used).
+// Re-draw with:  dot -Tpng architecture.dot -o architecture.png
+digraph architecture {
+  graph [rankdir=TB, fontname="Inter", fontsize=14, nodesep=0.35, ranksep=0.45, pad=0.3, bgcolor="white", newrank=true,
+         label=<<b>Inside the engine</b>  (arrows point from a file to the files it uses)>, labelloc=t];
+  node  [shape=box, style="rounded,filled", fillcolor="white", fontname="Inter", fontsize=11, color="#8a8a8a", margin="0.15,0.08"];
+  edge  [color="#666666", arrowsize=0.7, fontname="Inter", fontsize=9, fontcolor="#444444"];
+
+  progs [label=<<b>Programs</b><br/>run_gui.py · run_benchmark.py · make_plots.py · plot_search_tree.py · check_setup.py>,
+         fillcolor="#003366", fontcolor="white", color="#003366"];
+
+  gui [label=<<b>gui/app.py</b>  control panel, buttons, animations<br/><b>gui/scene3d.py</b>  draws arms, ghosts, tree, path in 3-D>, fillcolor="#e8eef8", color="#003366"];
+
+  subgraph cluster_pl {
+    label=<<b>planners/</b>>; style="rounded,filled"; fillcolor="#e3f6f1"; color="#00b894"; fontname="Inter";
+    reg  [label=<<b>__init__.py</b>  registry<br/>one line per planner>];
+    base [label=<<b>base.py</b>  class Planner<br/>stopwatch · time limit · counts checks<br/>first-path time · builds PlanResult>];
+    algs [label=<<b>astar.py</b>   grid search, 12 neighbors<br/><b>rrt.py</b>   random tree<br/><b>rrt_star.py</b>   + choose-parent, rewire<br/><b>informed_rrt_star.py</b>   + ellipsoid sampling>, align=left];
+    tree [label=<<b>tree.py</b><br/>shared RRT tree<br/>nearest / near / rewire>];
+    tmpl [label=<<b>template_planner.py</b><br/>copy-me example>, style="rounded,dashed,filled"];
+    reg -> algs [label=" lists"];
+    algs -> base [label=" is a kind of"];
+    algs -> tree;
+    tmpl -> base [style=dashed];
+  }
+
+  results [label=<<b>results.py</b><br/>PlanResult (the numbers)<br/>SearchLog (step-by-step diary)>];
+  replay  [label=<<b>search_replay.py</b><br/>diary → tool-tip points,<br/>play forward / restart>];
+  flat    [label=<<b>flat_view.py</b><br/>2-D top + side view>];
+  world   [label=<<b>robot_world.py</b><br/>PyBullet world · is_pose_free(q) · is_motion_free(q1, q2)<br/>the ONLY place planners touch PyBullet (fair comparison)>, fillcolor="#fff4e0", color="#f2a600"];
+  scen    [label=<<b>scenarios.py</b><br/>obstacles, start, goal>];
+  urdf    [label=<<b>robots/ur5e_simplified.urdf</b><br/>the robot model>, shape=note];
+
+  progs -> gui;
+  progs -> reg;
+  progs -> scen;
+  gui -> replay;
+  gui -> flat;
+  base -> results;
+  algs -> world [label=" collision checks"];
+  replay -> flat [style=invis];
+  results -> replay [dir=back, label=" reads the diary"];
+  world -> urdf;
+  scen -> world [style=dashed, arrowhead=none, label=" boxes loaded into"];
+
+  {rank=same; gui; reg;}
+  {rank=same; results; tree;}
+  {rank=same; world; scen;}
+}

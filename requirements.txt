@@ -1,0 +1,12 @@
+# Libraries this project needs.  Install them with:   pip install -r requirements.txt
+#
+# pybullet   - physics engine: loads the robot and does the collision checks
+# numpy      - fast math on arrays of numbers (joint angles, distances)
+# matplotlib - graphs and the 2-D "flat view"
+#
+# tkinter (for the GUI control panel) is NOT installed with pip:
+#   Windows / macOS: it comes with the normal python.org installer
+#   Linux / Jetson : sudo apt install python3-tk
+pybullet>=3.2.5
+numpy>=1.21
+matplotlib>=3.5

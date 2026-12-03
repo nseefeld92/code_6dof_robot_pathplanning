@@ -1,0 +1,51 @@
+// "What each program does" - one row per program you can run.
+// Re-draw with:  dot -Tpng program_flows.dot -o program_flows.png
+digraph flows {
+  graph [rankdir=LR, fontname="Inter", fontsize=14, nodesep=0.18, ranksep=0.35, pad=0.3, bgcolor="white", newrank=true,
+         label=<<b>What each program does</b>  (type  python &lt;file&gt;  in the project folder)>, labelloc=t];
+  node  [shape=box, style="rounded,filled", fillcolor="white", fontname="Inter", fontsize=11, color="#8a8a8a", margin="0.14,0.07", width=2.3];
+  edge  [color="#666666", arrowsize=0.7];
+
+  g0 [label=<<b>run_gui.py</b>>, fillcolor="#003366", fontcolor="white", color="#003366", width=1.9];
+  g1 [label="open 3-D window +\ncontrol panel"];
+  g2 [label="you pick scenario,\nplanner, settings; Plan"];
+  g3 [label="planner runs in background,\nrecords a diary of its search"];
+  g4 [label="replay the search (play/pause/\nrestart), then move the arm\nalong the path (step / play)"];
+  g5 [label="saved on request:\nresults/trees/gui_*.png", shape=folder, fillcolor="#fdf3e3"];
+  g0 -> g1 -> g2 -> g3 -> g4 -> g5;
+
+  b0 [label=<<b>run_benchmark.py</b>>, fillcolor="#003366", fontcolor="white", color="#003366", width=1.9];
+  b1 [label="for every scenario\nx every planner\nx every trial (seed)"];
+  b2 [label="plan with a time limit,\nno window, no diary\n(fair timing)"];
+  b3 [label="record time, first-path time,\ncost, collision checks,\nnodes stored, histories"];
+  b4 [label="optional: A* at several\nstep sizes x 2 heuristics"];
+  b5 [label="results/run_<date>/\nruns.json  summary.csv", shape=folder, fillcolor="#fdf3e3"];
+  b0 -> b1 -> b2 -> b3 -> b4 -> b5;
+
+  p0 [label=<<b>make_plots.py</b>>, fillcolor="#003366", fontcolor="white", color="#003366", width=1.9];
+  p1 [label="load the newest\nresults/run_* folder"];
+  p2 [label="bar charts per scenario\n(time, cost, checks, memory)"];
+  p3 [label="cost vs. time,\nA* step-size sweep"];
+  p4 [label="empirical complexity\n(log-log slopes)"];
+  p5 [label="results/run_<date>/plots/\n*.png  summary_table.md", shape=folder, fillcolor="#fdf3e3"];
+  p0 -> p1 -> p2 -> p3 -> p4 -> p5;
+
+  t0 [label=<<b>plot_search_tree.py</b>>, fillcolor="#003366", fontcolor="white", color="#003366", width=1.9];
+  t1 [label="run one planner\nwith the diary on"];
+  t2 [label="convert every explored\npose to a tool-tip point"];
+  t3 [label="draw tree, rejected tries\nand path: top + side view"];
+  t5 [label="results/trees/\ntree_<scene>_<planner>.png", shape=folder, fillcolor="#fdf3e3"];
+  t0 -> t1 -> t2 -> t3 -> t5;
+
+  c0 [label=<<b>check_setup.py</b>>, fillcolor="#003366", fontcolor="white", color="#003366", width=1.9];
+  c1 [label="libraries installed?\n(tkinter for the GUI)"];
+  c2 [label="robot loads?"];
+  c3 [label="every scenario's start\nand goal collision-free?"];
+  c4 [label="every planner solves\nthe empty scene?"];
+  c5 [label="PASS / FAIL list\nin the terminal", shape=note, fillcolor="#fdf3e3"];
+  c0 -> c1 -> c2 -> c3 -> c4 -> c5;
+
+  // keep the rows lined up
+  {rank=same; g0; b0; p0; t0; c0;}
+  g0 -> b0 -> p0 -> t0 -> c0 [style=invis];
+}
