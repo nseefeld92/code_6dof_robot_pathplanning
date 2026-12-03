@@ -74,6 +74,7 @@ HELP_TEXT = """KEYBOARD (click the control panel or the 3-D window first)
 
 LAYOUT
   Path info (top left) is always visible.
+  Display tab: what is drawn (tree, paths, ghosts, ...).
   The Plan & watch tab scrolls (mouse wheel) if the
   window is too short to show all of it.
   Drag the grey bar between the controls and the flat view
@@ -219,8 +220,9 @@ class PlannerApp:
         # The Plan & watch tab holds a lot, so it can scroll on small screens.
         self.plan_scroll = ScrollableFrame(tabs)
         plan_tab = self.plan_scroll.inner
-        manual_tab, help_tab = (ttk.Frame(tabs, padding=4) for _ in range(2))
+        display_tab, manual_tab, help_tab = (ttk.Frame(tabs, padding=4) for _ in range(3))
         tabs.add(self.plan_scroll, text="  Plan & watch  ")
+        tabs.add(display_tab, text="  Display  ")
         tabs.add(manual_tab, text="  Manual control & poses  ")
         tabs.add(help_tab, text="  Help / shortcuts  ")
 
@@ -228,7 +230,7 @@ class PlannerApp:
         self.build_search_box(plan_tab)
         self.build_path_box(plan_tab)
         self.build_smooth_box(plan_tab)
-        self.build_show_box(plan_tab)
+        self.build_show_box(display_tab)
         self.build_manual_box(manual_tab)
         self.build_help_box(help_tab)
         self.build_flat_view(right)
@@ -412,7 +414,7 @@ class PlannerApp:
         self.smooth_label.pack(anchor="w", pady=(4, 0))
 
     def build_show_box(self, parent):
-        box = ttk.LabelFrame(parent, text=" 5. What to show ", padding=6)
+        box = ttk.LabelFrame(parent, text=" What to show ", padding=6)
         box.pack(fill="x", pady=3)
         self.show_tree = tk.BooleanVar(value=True)
         self.show_rejected = tk.BooleanVar(value=False)

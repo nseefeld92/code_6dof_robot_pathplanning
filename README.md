@@ -173,13 +173,12 @@ and shortcut is labeled inside the GUI itself. The control panel has three parts
        follows the smoothed path (solid green) and the raw one is shown pale and dashed
        for comparison; switch **Follow** back to compare them. Pressing Smooth again
        (e.g. with another method) always starts from the raw path.
-    5. *What to show*: toggle the search tree (T), rejected tries (X), the start/goal
-       ghost arms (G), the path, the other (not followed) path and the 3-D text label.
-       Also caps how many tree lines are drawn in 3-D. The flat view always shows
-       everything.
 
     If the window is too short for everything, this tab gets a scrollbar (the mouse
     wheel works too).
+  * **Display**: toggle the search tree (T), rejected tries (X), the start/goal ghost
+    arms (G), the path, the other (not followed) path and the 3-D text label. Also
+    caps how many tree lines are drawn in 3-D. The flat view always shows everything.
   * **Manual control & poses**: **Manual mode** (M) makes the arm follow six joint
     sliders (degrees). The arm turns **red** when the pose collides. Buttons set
     START / GOAL from the sliders, take the arm's current pose as START (to plan
