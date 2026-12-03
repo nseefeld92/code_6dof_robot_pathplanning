@@ -167,9 +167,13 @@ and shortcut is labeled inside the GUI itself. The control panel has three parts
        (back to the start), and the **Slide along path** slider. Drag it to put the
        arm anywhere on the path. A smoothed path has many short segments, so the arm
        slides continuously rather than jumping between a few waypoints.
-  * **Display**: toggle the search tree (T), rejected tries (X), the start/goal
-    ghost arms (G), the path, the raw (unsmoothed) path and the 3-D text label. Also
-    caps how many tree lines are drawn in 3-D. The flat view always shows everything.
+    4. *What to show*: toggle the search tree (T), rejected tries (X), the start/goal
+       ghost arms (G), the path, the raw (unsmoothed) path and the 3-D text label.
+       Also caps how many tree lines are drawn in 3-D. The flat view always shows
+       everything.
+
+    If the window is too short for everything, this tab gets a scrollbar (the mouse
+    wheel works too).
   * **Manual control & poses**: **Manual mode** (M) makes the arm follow six joint
     sliders (degrees). The arm turns **red** when the pose collides. Buttons set
     START / GOAL from the sliders, take the arm's current pose as START (to plan

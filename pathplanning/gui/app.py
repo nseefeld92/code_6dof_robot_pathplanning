@@ -69,6 +69,8 @@ HELP_TEXT = """KEYBOARD (click the control panel or the 3-D window first)
 
 LAYOUT
   Path info (top left) is always visible.
+  The Plan & watch tab scrolls (mouse wheel) if the
+  window is too short to show all of it.
   Drag the grey bar between the controls and the flat view
   to give either side more room.
 
@@ -77,6 +79,56 @@ COLORS
   solid arm turns RED = that pose is in collision
   orange = search tree   crimson dots = rejected tries
   green = path (smoothed)   pale green = raw path before smoothing"""
+
+
+class ScrollableFrame(ttk.Frame):
+    """A frame whose content can scroll up and down. Put widgets in `.inner`.
+
+    The scrollbar only appears when the content is taller than the space available
+    (e.g. on a small screen), and the mouse wheel scrolls it while the pointer is
+    anywhere over it. (Tk has no built-in scrolling frame, so this is the standard
+    trick: a Canvas that shows a Frame, plus a Scrollbar.)"""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.canvas = tk.Canvas(self, highlightthickness=0, borderwidth=0)
+        self.scrollbar = ttk.Scrollbar(self, orient="vertical", command=self.canvas.yview)
+        self.inner = ttk.Frame(self.canvas, padding=4)
+        self.window_id = self.canvas.create_window((0, 0), window=self.inner, anchor="nw")
+        self.canvas.configure(yscrollcommand=self.scrollbar.set)
+        self.canvas.grid(row=0, column=0, sticky="nsew")
+        self.scrollbar.grid(row=0, column=1, sticky="ns")
+        self.rowconfigure(0, weight=1)
+        self.columnconfigure(0, weight=1)
+        self.inner.bind("<Configure>", self.update_scrolling)
+        self.canvas.bind("<Configure>", self.update_scrolling)
+        # Mouse wheel: Windows/macOS send <MouseWheel>, Linux sends buttons 4 and 5.
+        self.bind_all("<MouseWheel>", self.on_wheel, add="+")
+        self.bind_all("<Button-4>", self.on_wheel, add="+")
+        self.bind_all("<Button-5>", self.on_wheel, add="+")
+
+    def fit_to_content(self):
+        """Ask for exactly the size of the content (used when the window is first sized)."""
+        self.update_idletasks()
+        self.canvas.configure(width=self.inner.winfo_reqwidth(), height=self.inner.winfo_reqheight())
+
+    def update_scrolling(self, _event=None):
+        self.canvas.configure(scrollregion=self.canvas.bbox("all"))
+        self.canvas.itemconfigure(self.window_id, width=self.canvas.winfo_width())
+        if self.inner.winfo_reqheight() > self.canvas.winfo_height() + 1:
+            self.scrollbar.grid()                    # content too tall: show the scrollbar
+        else:
+            self.scrollbar.grid_remove()             # everything fits: hide it
+            self.canvas.yview_moveto(0)
+
+    def on_wheel(self, event):
+        # Only scroll if the pointer is over this frame (or something inside it).
+        if not str(event.widget).startswith(str(self)) or not self.scrollbar.winfo_ismapped():
+            return
+        if getattr(event, "num", None) == 4 or getattr(event, "delta", 0) > 0:
+            self.canvas.yview_scroll(-1, "units")
+        else:
+            self.canvas.yview_scroll(1, "units")
 
 
 class Tooltip:
@@ -158,16 +210,18 @@ class PlannerApp:
         self.build_info_panel(left)                   # pinned above the tabs: always visible
         tabs = ttk.Notebook(left)
         tabs.pack(fill="both", expand=True)
-        plan_tab, display_tab, manual_tab, help_tab = (ttk.Frame(tabs, padding=4) for _ in range(4))
-        tabs.add(plan_tab, text="  Plan & watch  ")
-        tabs.add(display_tab, text="  Display  ")
+        # The Plan & watch tab holds a lot, so it can scroll on small screens.
+        self.plan_scroll = ScrollableFrame(tabs)
+        plan_tab = self.plan_scroll.inner
+        manual_tab, help_tab = (ttk.Frame(tabs, padding=4) for _ in range(2))
+        tabs.add(self.plan_scroll, text="  Plan & watch  ")
         tabs.add(manual_tab, text="  Manual control & poses  ")
         tabs.add(help_tab, text="  Help / shortcuts  ")
 
         self.build_plan_box(plan_tab, planner, time_limit)
         self.build_search_box(plan_tab)
         self.build_path_box(plan_tab)
-        self.build_show_box(display_tab)
+        self.build_show_box(plan_tab)
         self.build_manual_box(manual_tab)
         self.build_help_box(help_tab)
         self.build_flat_view(right)
@@ -176,6 +230,7 @@ class PlannerApp:
         # Size the window to fit the taller side (plus room for longer results), no
         # taller than the screen, and put it at the right edge of the screen so it
         # sits beside the 3-D window.
+        self.plan_scroll.fit_to_content()
         self.root.update_idletasks()
         width = self.left_pane.winfo_reqwidth() + self.right_pane.winfo_reqwidth() + 14
         height = max(self.left_pane.winfo_reqheight(), self.right_pane.winfo_reqheight()) + 60
@@ -330,7 +385,7 @@ class PlannerApp:
         self.path_label.pack(anchor="w", pady=(4, 0))
 
     def build_show_box(self, parent):
-        box = ttk.LabelFrame(parent, text=" What to show ", padding=6)
+        box = ttk.LabelFrame(parent, text=" 4. What to show ", padding=6)
         box.pack(fill="x", pady=3)
         self.show_tree = tk.BooleanVar(value=True)
         self.show_rejected = tk.BooleanVar(value=False)
@@ -345,14 +400,14 @@ class PlannerApp:
                                          ("raw path (before smoothing)", self.show_raw),
                                          ("text label in 3-D view", self.show_text)]):
             ttk.Checkbutton(grid, text=text, variable=var, command=self.on_show_changed).grid(
-                row=i // 2, column=i % 2, sticky="w", padx=(0, 10))
+                row=i // 2, column=i % 2, sticky="w", padx=(0, 10))   # two per row
         row = ttk.Frame(box)
         row.pack(anchor="w", pady=(4, 0))
         ttk.Label(row, text="max tree lines in 3-D:").pack(side="left")
         self.max_lines_var = tk.StringVar(value="1500")
         ttk.Spinbox(row, from_=100, to=20000, increment=500, textvariable=self.max_lines_var, width=7,
                     command=self.on_show_changed).pack(side="left", padx=4)
-        ttk.Label(box, text="(the flat view always shows every line)", foreground="#777777").pack(anchor="w")
+        ttk.Label(row, text="(flat view shows all)", foreground="#777777").pack(side="left", padx=4)
 
     def build_manual_box(self, parent):
         box = ttk.LabelFrame(parent, text=" 6. Manual control and start/goal poses ", padding=6)
