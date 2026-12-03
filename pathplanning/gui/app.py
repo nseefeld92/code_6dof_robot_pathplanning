@@ -25,7 +25,10 @@ WHY A BACKGROUND THREAD FOR PLANNING?
 THE TWO ANIMATIONS
   "Watch the search": replays the planner's diary (SearchLog) -- the tree growing,
       rejected tries, better paths appearing -- with play / pause / restart / speed.
-  "Follow the path":  moves the arm along the final path, waypoint by waypoint.
+  "Follow the path":  moves the arm along the final path. The path is first
+      SMOOTHED (shortcuts + rounded corners, see smoothing.py), so it is made of many
+      tiny segments; the arm therefore slides continuously along it, and a slider
+      lets you drag it to any point of the path.
 """
 
 import os
@@ -44,6 +47,7 @@ from ..robot_world import RobotWorld, PROJECT_FOLDER
 from ..scenarios import SCENARIOS, get_scenario, scenario_names
 from ..planners import PLANNERS
 from ..search_replay import SearchReplay
+from ..smoothing import smooth_path, METHODS as SMOOTHING_METHODS
 from ..flat_view import FlatView
 from .scene3d import Scene3D
 
@@ -55,6 +59,7 @@ HELP_TEXT = """KEYBOARD (click the control panel or the 3-D window first)
   Space  play/pause search replay
   R  restart search      E  jump to end of search
   P  play/pause path     N / B  path step forward / back
+  (or drag "Slide along path" to move the arm anywhere on it)
   M  manual mode         T  tree   X  rejected   G  ghosts
   1 2 3 ...  choose planner
 
@@ -65,7 +70,8 @@ HELP_TEXT = """KEYBOARD (click the control panel or the 3-D window first)
 COLORS
   blue see-through arm / dot = START    red see-through arm / dot = GOAL
   solid arm turns RED = that pose is in collision
-  orange = search tree   crimson dots = rejected tries   green = path"""
+  orange = search tree   crimson dots = rejected tries
+  green = path (smoothed)   pale green = raw path before smoothing"""
 
 
 class Tooltip:
@@ -185,14 +191,26 @@ class PlannerApp:
         self.time_limit_var = tk.StringVar(value=str(time_limit))
         ttk.Entry(box, textvariable=self.time_limit_var, width=8).grid(row=4, column=1, sticky="w", pady=(4, 0))
 
+        # Path smoothing runs after planning (on any planner's path).
+        ttk.Label(box, text="Path smoothing:").grid(row=5, column=0, sticky="w", pady=(4, 0))
+        self.smoothing_var = tk.StringVar(value="shortcut+round")
+        smoothing_menu = ttk.Combobox(box, textvariable=self.smoothing_var, values=SMOOTHING_METHODS,
+                                      state="readonly", width=14)
+        smoothing_menu.grid(row=5, column=1, sticky="w", pady=(4, 0))
+        hint = ttk.Label(box, text="(?)", foreground="#1f4fe0", cursor="question_arrow")
+        hint.grid(row=5, column=2, sticky="w", padx=4, pady=(4, 0))
+        Tooltip(hint, "Applied to the found path after planning (not counted in planning time). "
+                      "shortcut = replace detours with straight collision-free moves; "
+                      "shortcut+round = also round off the corners. Every new move is collision-checked.")
+
         # Planner settings: one text box per entry in the planner's SETTINGS (built in
         # on_planner_changed, so a new planner's settings show up automatically).
         self.settings_frame = ttk.Frame(box)
-        self.settings_frame.grid(row=5, column=0, columnspan=3, sticky="we", pady=(4, 0))
+        self.settings_frame.grid(row=6, column=0, columnspan=3, sticky="we", pady=(4, 0))
         self.setting_vars = {}        # {planner: {setting: tk variable}} remembers typed values
 
         row = ttk.Frame(box)
-        row.grid(row=6, column=0, columnspan=3, sticky="we", pady=(6, 0))
+        row.grid(row=7, column=0, columnspan=3, sticky="we", pady=(6, 0))
         self.plan_button = ttk.Button(row, text="Plan  start -> goal   [Enter]", style="Big.TButton",
                                       command=self.start_planning)
         self.plan_button.pack(side="left")
@@ -240,6 +258,13 @@ class PlannerApp:
         self.path_play_button.pack(side="left", padx=4)
         ttk.Button(row, text="Step > [N]", command=lambda: self.path_step(+1)).pack(side="left")
         ttk.Button(row, text="|<<", width=4, command=self.path_restart).pack(side="left", padx=(4, 0))
+        # Drag this slider to slide the arm to any point along the path (0% = start, 100% = goal).
+        slide_row = ttk.Frame(box)
+        slide_row.pack(anchor="w", pady=(6, 0), fill="x")
+        ttk.Label(slide_row, text="Slide along path:").pack(side="left")
+        self.path_slider_var = tk.DoubleVar(value=0.0)
+        ttk.Scale(slide_row, from_=0.0, to=1.0, variable=self.path_slider_var, length=220,
+                  command=self.on_path_slider).pack(side="left", padx=4)
         self.path_label = ttk.Label(box, text="no path yet", foreground="#555555", width=52)
         self.path_label.pack(anchor="w", pady=(4, 0))
 
@@ -250,10 +275,12 @@ class PlannerApp:
         self.show_rejected = tk.BooleanVar(value=False)
         self.show_ghosts = tk.BooleanVar(value=True)
         self.show_path = tk.BooleanVar(value=True)
+        self.show_raw = tk.BooleanVar(value=True)
         grid = ttk.Frame(box)
         grid.pack(anchor="w")
         for i, (text, var) in enumerate([("search tree [T]", self.show_tree), ("rejected tries [X]", self.show_rejected),
-                                         ("start/goal ghosts [G]", self.show_ghosts), ("path", self.show_path)]):
+                                         ("start/goal ghosts [G]", self.show_ghosts), ("path", self.show_path),
+                                         ("raw path (before smoothing)", self.show_raw)]):
             ttk.Checkbutton(grid, text=text, variable=var, command=self.on_show_changed).grid(
                 row=i // 2, column=i % 2, sticky="w", padx=(0, 10))
         row = ttk.Frame(box)
@@ -420,6 +447,7 @@ class PlannerApp:
         self.scene.show_arm(self.start)
         self.planner_obj = planner
         start, goal = self.start.copy(), self.goal.copy()
+        smoothing = self.smoothing_var.get()
 
         def work():
             """This function runs in the background thread."""
@@ -427,8 +455,16 @@ class PlannerApp:
                 result = planner.plan(start, goal)
                 self.mailbox.put(("preparing", None))
                 replay = SearchReplay(result.search_log, self.planning_world)
-                path_xyz = self.planning_world.tool_path(result.path) if result.success else np.zeros((0, 3))
-                self.mailbox.put(("done", (result, replay, path_xyz)))
+                world = self.planning_world
+                done = {"result": result, "replay": replay, "raw_path": result.path,
+                        "raw_xyz": np.zeros((0, 3)), "path": result.path, "path_xyz": np.zeros((0, 3)),
+                        "smooth_info": None}
+                if result.success:
+                    done["raw_xyz"] = world.tool_path(result.path)
+                    smoothed, info = smooth_path(world, result.path, smoothing)
+                    done["path"], done["smooth_info"] = smoothed, info
+                    done["path_xyz"] = world.tool_path(smoothed)
+                self.mailbox.put(("done", done))
             except Exception:
                 self.mailbox.put(("error", traceback.format_exc()))
 
@@ -469,15 +505,25 @@ class PlannerApp:
             self.set_status("The planner crashed - see the terminal for details.")
             print(payload)
             return
-        self.result, self.replay, self.path_xyz = payload
-        self.path = self.result.path
+        self.result, self.replay = payload["result"], payload["replay"]
+        self.raw_path, self.raw_xyz = payload["raw_path"], payload["raw_xyz"]
+        self.path, self.path_xyz = payload["path"], payload["path_xyz"]     # smoothed (if chosen)
+        self.smooth_info = payload["smooth_info"]
         if self.path:
             steps = [np.linalg.norm(b - a) for a, b in zip(self.path[:-1], self.path[1:])]
             self.path_cum = np.concatenate([[0.0], np.cumsum(steps)])
-        self.result_label.config(text=self.result.summary() + f"\nstop reason: {self.result.stop_reason}")
-        short = (f"{self.result.planner}: {self.result.time_s:.2f} s, cost {self.result.path_cost:.2f} rad, "
-                 f"{len(self.path)} waypoints" if self.result.success else
-                 f"{self.result.planner}: no path ({self.result.stop_reason})")
+        text = self.result.summary() + f"\nstop reason: {self.result.stop_reason}"
+        info = self.smooth_info
+        if info is not None and info["method"] != "none":
+            text += (f"\nsmoothed ({info['method']}): {info['raw_cost']:.2f} -> {info['cost']:.2f} rad, "
+                     f"{len(self.path)} waypoints, {info['time_s'] * 1000:.0f} ms, {info['checks']:,} checks")
+        self.result_label.config(text=text)
+        if self.result.success:
+            short = f"{self.result.planner}: {self.result.time_s:.2f} s, cost {self.result.path_cost:.2f} rad"
+            if info is not None and info["method"] != "none":
+                short += f" (smoothed {info['cost']:.2f} rad)"
+        else:
+            short = f"{self.result.planner}: no path ({self.result.stop_reason})"
         self.scene.set_text(short)
         self.set_status("Done. The search replay is playing - or press E to jump to the end.")
         self.search_restart()
@@ -487,6 +533,7 @@ class PlannerApp:
         self.stop_animations()
         self.result = self.replay = None
         self.path, self.path_xyz = [], np.zeros((0, 3))
+        self.raw_path, self.raw_xyz, self.smooth_info = [], np.zeros((0, 3)), None
         self.path_pos = 0.0
         self.search_pos = 0.0
         self.scene.text = ""
@@ -529,6 +576,8 @@ class PlannerApp:
         self.scene.pause_rendering(True)
         try:
             self.apply_search_changes(self.replay.advance_to(k))
+            if self.search_pos >= self.replay.n_events:
+                self.draw_final_paths()
         finally:
             self.scene.pause_rendering(False)
         self.scene.show_arm(self.start)
@@ -546,6 +595,14 @@ class PlannerApp:
             self.scene.draw_path(self.replay.path_xyz)
         if changes["nodes"] or changes["rejects"] or changes["path_changed"]:
             self.flat_dirty = True
+
+    def draw_final_paths(self):
+        """When the search replay is finished: show the final (smoothed) path, and the raw
+        planner path faintly behind it."""
+        smoothed = self.smooth_info is not None and self.smooth_info["method"] != "none"
+        self.scene.draw_path(self.path_xyz if self.show_path.get() else [])
+        self.scene.draw_path(self.raw_xyz if (smoothed and self.show_raw.get()) else [], raw=True)
+        self.flat_dirty = True
 
     def max_lines(self):
         try:
@@ -593,6 +650,17 @@ class PlannerApp:
             on_waypoint = abs(self.path_pos - self.path_cum[i]) < 1e-9
             target = self.path_cum[max(i - 1, 0)] if on_waypoint else self.path_cum[i]
         self.path_pos = float(target)
+        self.scene.show_arm(self.pose_on_path(self.path_pos))
+
+    def on_path_slider(self, value):
+        """The user dragged the 'slide along path' slider: move the arm there."""
+        if not self.path:
+            return
+        self.manual_var.set(False)
+        self.path_playing = False
+        if self.replay is not None and self.search_pos < self.replay.n_events:
+            self.search_jump_end()
+        self.path_pos = float(value) * self.path_cum[-1]
         self.scene.show_arm(self.pose_on_path(self.path_pos))
 
     def waypoint_index(self):
@@ -713,6 +781,7 @@ class PlannerApp:
                 self.apply_search_changes(self.replay.advance_to(int(self.search_pos)))
                 if self.search_pos >= self.replay.n_events:
                     self.search_playing = False
+                    self.draw_final_paths()
                     self.set_status("Search replay finished. Press P to move the arm along the path.")
 
             if self.path_playing and self.path:
@@ -744,8 +813,10 @@ class PlannerApp:
         else:
             self.search_label.config(text="no search yet")
         if self.path:
+            total = self.path_cum[-1]
             self.path_label.config(text=f"waypoint {self.waypoint_index() + 1} / {len(self.path)}   "
-                                        f"{self.path_pos:.2f} / {self.path_cum[-1]:.2f} rad traveled")
+                                        f"{self.path_pos:.2f} / {total:.2f} rad traveled")
+            self.path_slider_var.set(self.path_pos / total if total > 0 else 0.0)
         else:
             self.path_label.config(text="no path yet")
 
@@ -756,8 +827,11 @@ class PlannerApp:
         if r is not None and self.show_path.get():
             done = self.search_pos >= r.n_events
             self.flat.set_path(self.path_xyz if done else r.path_xyz)
+            smoothed = self.smooth_info is not None and self.smooth_info["method"] != "none"
+            self.flat.set_raw_path(self.raw_xyz if (done and smoothed and self.show_raw.get()) else [])
         else:
             self.flat.set_path([])
+            self.flat.set_raw_path([])
         title = f"{self.result.planner} on '{self.scenario}'" if self.result else f"'{self.scenario}'"
         self.flat_box.config(text=f" Flat view (tool-tip positions): {title} ")
         self.canvas.draw_idle()

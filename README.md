@@ -107,6 +107,23 @@ Every program explains its options with `--help`, e.g. `python run_benchmark.py 
 | Space | O(N) | O(n) | O(n) | O(n) |
 | Settings | `step_size` (grid spacing), `heuristic` (manhattan / euclidean), `heuristic_weight` | `step_size`, `goal_bias`, `goal_connect_distance`, `max_iterations` | + `gamma`, `max_radius`, `stop_at_first_solution` | same as RRT\* |
 
+### Path smoothing (post-processing, works for every planner)
+
+Raw planner paths are jagged: RRT zig-zags and A\* makes one-joint-at-a-time
+"staircases". `pathplanning/smoothing.py` cleans up any planner's path after planning:
+
+1. **Shortcut**: pull the string tight. From each point, jump to the farthest later
+   point reachable in a straight, collision-free move.
+2. **Round corners** (Chaikin corner cutting): cut each corner off with two points
+   1/4 of the way along its neighbouring segments, if the new chord is collision-free.
+   A few rounds turn the corners into curves made of many short segments.
+
+Every new move is collision-checked, so the smoothed path is exactly as safe as the raw
+one, and it is never longer. Choose `none`, `shortcut` or `shortcut+round` in the GUI
+("Path smoothing") or with `run_benchmark.py --smoothing ...`. The benchmark always
+records the raw cost *and* the smoothed cost, plus the smoothing time and collision
+checks, separately from the planning time.
+
 **All planners stop at a time limit** (`--time-limit`, or the GUI's "Time limit" box).
 It is fine for A\* to fail or time out: that *is* the curse-of-dimensionality result.
 
@@ -142,7 +159,9 @@ three tabs, and every control and shortcut is labeled inside the GUI itself:
      (E) replay the search, showing the tree growing, rejected tries and better paths
      appearing. At 1× a whole search replays in about 10 s.
   4. *Follow the path*: **Step back / forward** (B / N), **Play path** (P), **|<<**
-     (back to the start).
+     (back to the start), and the **Slide along path** slider. Drag it to put the arm
+     anywhere on the path. A smoothed path has many short segments, so the arm slides
+     continuously rather than jumping between a few waypoints.
   5. *Show*: toggle the search tree (T), rejected tries (X), the start/goal ghost arms
      (G) and the path. Also caps how many tree lines are drawn in 3-D. The flat view
      always shows everything.
@@ -157,7 +176,8 @@ three tabs, and every control and shortcut is labeled inside the GUI itself:
   every explored pose, updated live. **Save flat view as PNG** saves it for slides.
 
 Colors: **blue** see-through arm and dot = START, **red** see-through arm and dot =
-GOAL, orange = search tree, crimson = rejected tries, green = path.
+GOAL, orange = search tree, crimson = rejected tries, green = path (smoothed), pale
+dashed green = raw planner path before smoothing.
 3-D camera: Ctrl + left-drag rotates, Ctrl + middle-drag pans, the wheel zooms.
 
 > Planning runs in a background thread, so the windows never freeze. GUI timings can
@@ -185,6 +205,7 @@ What is measured per run:
 | time_s / first_solution_s | total planning time / time until the first path (they differ for RRT\* and Informed RRT\*) |
 | path_cost_rad | sum of joint-space distances along the path (rad), i.e. how much the joints rotate |
 | tool_path_m | distance the tool tip travels (meters), easier to picture |
+| smoothed_cost_rad, smoothing_s, smoothing_checks | path cost after smoothing, and the extra time and collision checks smoothing took (not part of time_s) |
 | collision_checks | single-pose collision checks: the hardware-independent measure of **time** |
 | nodes_stored | poses kept in memory: the measure of **space** |
 | peak_memory_kb | measured peak memory (only with `--memory`, which slows Python down) |
@@ -200,6 +221,7 @@ Graphs made by `make_plots.py`:
 2. `2_cost_vs_time.png`: the path cost of the anytime planners over time
 3. `3_astar_step_sweep.png`: A\* time and memory vs. step size, for both heuristics
 4. `4_empirical_complexity.png`: log-log growth of time and checks vs. nodes, with fitted slopes (the empirical big-O exponent)
+5. `5_smoothing.png`: path cost before and after smoothing, and the time smoothing took
 5. `summary_table.md`: a table to paste into slides
 
 ---
@@ -248,7 +270,8 @@ angles in degrees). `check_setup.py` checks them.
   descendants.
 * **A\* moves** one joint at a time (12 neighbors). Diagonal moves would be
   3⁶ − 1 = 728 neighbors.
-* **No path smoothing** is applied, so the raw planner output is compared.
+* **Path smoothing is post-processing**: planning time and path cost are measured on
+  the raw planner output, and the smoothed numbers are reported separately.
 
 ## 9. Troubleshooting
 

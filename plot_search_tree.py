@@ -7,6 +7,7 @@ search tree, the rejected tries and the final path, seen from the top and the si
     python plot_search_tree.py --scenario shelf --all            # every planner, one PNG each
     python plot_search_tree.py --planner astar --set step_size=0.3 --time-limit 20
     python plot_search_tree.py --no-rejected                     # hide the red x's
+    python plot_search_tree.py --smoothing none                  # draw the raw path only
 
 Pictures are saved to  results/trees/tree_<scenario>_<planner>.png
 """
@@ -23,6 +24,7 @@ from pathplanning.scenarios import get_scenario, scenario_names
 from pathplanning.planners import PLANNERS, make_planner
 from pathplanning.search_replay import SearchReplay
 from pathplanning.flat_view import FlatView
+from pathplanning.smoothing import smooth_path, METHODS
 
 
 def main():
@@ -35,6 +37,8 @@ def main():
     ap.add_argument("--set", action="append", default=[], metavar="SETTING=VALUE",
                     help="planner setting, e.g. --set step_size=0.3")
     ap.add_argument("--no-rejected", action="store_true", help="don't draw rejected tries")
+    ap.add_argument("--smoothing", default="shortcut+round", choices=METHODS,
+                    help="also draw the smoothed path (raw path then shown dashed)")
     args = ap.parse_args()
 
     settings = dict(text.split("=", 1) for text in args.set)
@@ -60,9 +64,16 @@ def main():
         view.set_tree(replay.all_segments())
         if not args.no_rejected:
             view.set_rejected(replay.rejected)
+        outcome = f"NO PATH ({result.stop_reason})"
         if result.success:
-            view.set_path(world.tool_path(result.path))
-        outcome = f"cost {result.path_cost:.2f} rad" if result.success else f"NO PATH ({result.stop_reason})"
+            outcome = f"cost {result.path_cost:.2f} rad"
+            if args.smoothing == "none":
+                view.set_path(world.tool_path(result.path))
+            else:
+                smoothed, info = smooth_path(world, result.path, args.smoothing)
+                view.set_raw_path(world.tool_path(result.path))
+                view.set_path(world.tool_path(smoothed))
+                outcome += f", smoothed {info['cost']:.2f} rad"
         view.set_title(f"{result.planner} on '{args.scenario}' - tool-tip positions of every explored pose "
                        f"({replay.n_nodes:,} nodes, {replay.n_rejects:,} rejected, "
                        f"{result.time_s:.2f} s, {outcome})")

@@ -6,7 +6,8 @@ planner explored we compute where the robot's TOOL TIP would be (x, y, z in mete
 and draw that instead:
     orange lines/dots : the search tree (a line from each node's parent to the node)
     red x's           : rejected tries (poses or moves that collided)
-    green line        : the final path of the tool tip
+    green line        : the final path of the tool tip (smoothed)
+    pale dashed line  : the raw planner path before smoothing
     blue / red dots   : start / goal tool positions
     grey rectangles   : obstacles seen from above / from the side
     grey square       : the robot base at (0, 0)
@@ -24,6 +25,7 @@ TREE_COLOR = "#e8a33d"
 NODE_COLOR = "#b8770b"
 REJECT_COLOR = "#d62728"
 PATH_COLOR = "#118a2b"
+RAW_PATH_COLOR = "#8cc79a"
 START_COLOR = "#1f4fe0"
 GOAL_COLOR = "#e0201f"
 OBSTACLE_COLOR = "#9a9a9a"
@@ -43,6 +45,7 @@ class FlatView:
         self.axes = [figure.add_subplot(rows, cols, k + 1) for k in range(2)]
         self.tree_lines, self.node_dots, self.reject_dots = [], [], []
         self.path_lines, self.start_dots, self.goal_dots = [], [], []
+        self.raw_path_lines = []
         self.obstacle_patches = []
 
         for ax, (title, h, v, xlabel, ylabel, vlim) in zip(self.axes, PANELS):
@@ -65,6 +68,8 @@ class FlatView:
             self.node_dots.append(ax.scatter([], [], s=4, color=NODE_COLOR, zorder=2))
             self.reject_dots.append(ax.scatter([], [], s=10, marker="x", linewidths=0.7,
                                                color=REJECT_COLOR, zorder=2, label="rejected try"))
+            self.raw_path_lines.append(ax.plot([], [], "--", color=RAW_PATH_COLOR, linewidth=1.8,
+                                               zorder=4, label="raw path (before smoothing)")[0])
             self.path_lines.append(ax.plot([], [], color=PATH_COLOR, linewidth=2.5,
                                            zorder=4, label="final path")[0])
             self.start_dots.append(ax.scatter([], [], s=90, color=START_COLOR, edgecolors="white",
@@ -109,6 +114,12 @@ class FlatView:
         points = np.asarray(points, dtype=float).reshape(-1, 3)
         for k, (_t, h, v, _x, _y, _l) in enumerate(PANELS):
             self.path_lines[k].set_data(points[:, h], points[:, v])
+
+    def set_raw_path(self, points):
+        """The raw planner path, drawn pale and dashed behind the smoothed one."""
+        points = np.asarray(points, dtype=float).reshape(-1, 3)
+        for k, (_t, h, v, _x, _y, _l) in enumerate(PANELS):
+            self.raw_path_lines[k].set_data(points[:, h], points[:, v])
 
     def set_title(self, text):
         self.fig.suptitle(text, fontsize=10)

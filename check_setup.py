@@ -9,6 +9,7 @@ It checks, and prints PASS / FAIL for each:
   2. the robot file loads in PyBullet
   3. every scenario's start and goal poses are collision-free
   4. every registered planner finds a path in the empty scenario
+  5. path smoothing returns a collision-free path that is not longer
 Takes well under a minute.
 """
 
@@ -73,6 +74,20 @@ for name in PLANNERS:
     result = make_planner(name, world, time_limit=10, seed=0).plan(start, goal)
     ok = result.success and np.allclose(result.path[0], start) and np.allclose(result.path[-1], goal)
     report(ok, result.summary())
+print("\n5. Path smoothing (smoothed path must be collision-free and not longer)")
+from pathplanning.smoothing import smooth_path
+obstacles, start, goal = get_scenario("single_box")
+world.set_obstacles(obstacles)
+raw = make_planner("rrt", world, time_limit=10, seed=0).plan(start, goal)
+if raw.success:
+    smoothed, info = smooth_path(world, raw.path, "shortcut+round")
+    free = all(world.is_motion_free(a, b) for a, b in zip(smoothed[:-1], smoothed[1:]))
+    ends = np.allclose(smoothed[0], start) and np.allclose(smoothed[-1], goal)
+    report(free and ends and info["cost"] <= info["raw_cost"] + 1e-9,
+           f"RRT path {info['raw_cost']:.2f} rad -> smoothed {info['cost']:.2f} rad "
+           f"({len(smoothed)} waypoints, {info['time_s'] * 1000:.0f} ms)")
+else:
+    report(False, "RRT found no path to smooth")
 world.close()
 
 print("\n" + ("ALL CHECKS PASSED" if failures == 0 else f"{failures} CHECK(S) FAILED - see above"))

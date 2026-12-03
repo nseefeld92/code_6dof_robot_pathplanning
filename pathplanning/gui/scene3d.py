@@ -7,7 +7,7 @@ The control panel (app.py) decides WHAT to show; this file knows HOW to show it:
     - small spheres at the start (blue) and goal (red) tool tips
     - the search tree (thin orange lines between tool-tip positions)
     - rejected tries (small crimson dots)
-    - the path of the tool tip (thick green line)
+    - the path of the tool tip (thick green line; the raw path before smoothing thin and pale)
     - one line of text floating above the robot (planner, time, cost)
 
 PyBullet "debug items" (lines, points, text) are the cheap way to draw extra things.
@@ -25,6 +25,7 @@ GOAL_GHOST = [0.95, 0.20, 0.20, 0.30]
 TREE_RGB = [0.95, 0.62, 0.15]
 REJECT_RGB = [0.75, 0.05, 0.25]
 PATH_RGB = [0.07, 0.6, 0.17]
+RAW_PATH_RGB = [0.55, 0.8, 0.55]
 
 
 class Scene3D:
@@ -58,6 +59,7 @@ class Scene3D:
         self.tree_ids = {}          # node number -> debug line id
         self.reject_ids = []
         self.path_ids = []
+        self.raw_path_ids = []
         self.text_id = -1
         self.text = ""
 
@@ -118,7 +120,7 @@ class Scene3D:
         for i in self.reject_ids:
             p.removeUserDebugItem(i, physicsClientId=self.client)
         p.removeAllUserDebugItems(physicsClientId=self.client)
-        self.tree_ids, self.reject_ids, self.path_ids = {}, [], []
+        self.tree_ids, self.reject_ids, self.path_ids, self.raw_path_ids = {}, [], [], []
         self.text_id = -1
         self.set_text(self.text)
 
@@ -149,13 +151,19 @@ class Scene3D:
         self.reject_ids.append(p.addUserDebugPoints(pts, [REJECT_RGB] * len(pts), 3,
                                                     physicsClientId=self.client))
 
-    def draw_path(self, points):
-        """Replace the green tool-path line."""
-        for i in self.path_ids:
+    def draw_path(self, points, raw=False):
+        """Replace the green tool-path line (raw=True: the thin pale raw-path line)."""
+        old = self.raw_path_ids if raw else self.path_ids
+        for i in old:
             p.removeUserDebugItem(i, physicsClientId=self.client)
-        self.path_ids = []
+        new = []
+        color, width = (RAW_PATH_RGB, 1.5) if raw else (PATH_RGB, 3)
         for a, b in zip(points[:-1], points[1:]):
-            self.path_ids.append(p.addUserDebugLine(a, b, PATH_RGB, 3, physicsClientId=self.client))
+            new.append(p.addUserDebugLine(a, b, color, width, physicsClientId=self.client))
+        if raw:
+            self.raw_path_ids = new
+        else:
+            self.path_ids = new
 
     def pause_rendering(self, paused):
         """Pause / resume drawing frames. While rendering runs, EVERY PyBullet drawing call

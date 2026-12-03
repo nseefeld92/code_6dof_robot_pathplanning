@@ -13,6 +13,7 @@ Graphs are saved into  <run folder>/plots/ :
                               -- only if the benchmark was run with --astar-sweep
     4_empirical_complexity.png  log-log growth of time and collision checks vs. nodes stored,
                               with the fitted slope (the "empirical big-O exponent")
+    5_smoothing.png           path cost before (pale) and after (solid) path smoothing
     summary_table.md          a Markdown table you can paste into slides/notes
 
 HOW TO READ THE COMPLEXITY PLOT: on a log-log plot, y = c * n^k is a straight line with
@@ -249,11 +250,51 @@ def plot_complexity(runs, out):
     plt.close(fig)
 
 
+# ---------------------------------------------------------------------------- 5
+def plot_smoothing(runs, out):
+    main = [r for r in runs if r["experiment"] == "main" and r["success"] and "smoothed_cost_rad" in r]
+    if not main:
+        return False
+    scenarios = list(dict.fromkeys(r["scenario"] for r in main))
+    planners = [p for p in PLANNER_ORDER if any(r["label"] == p for r in main)]
+    fig, axes = plt.subplots(1, 2, figsize=(14, 5.2))
+    width = 0.8 / len(planners)
+    x = np.arange(len(scenarios))
+    for k, planner in enumerate(planners):
+        raw, smooth, cut, t_ms = [], [], [], []
+        for sc in scenarios:
+            g = [r for r in main if r["scenario"] == sc and r["label"] == planner]
+            raw.append(nanmean([r["path_cost_rad"] for r in g]))
+            smooth.append(nanmean([r["smoothed_cost_rad"] for r in g]))
+            t_ms.append(1000 * nanmean([r["smoothing_s"] for r in g]))
+        pos = x - 0.4 + width * (k + 0.5)
+        c = color_of(planner)
+        # pale bar = raw cost, solid bar in front = smoothed cost
+        axes[0].bar(pos, np.nan_to_num(raw), width * 0.9, color=c, alpha=0.3, edgecolor=c, linewidth=1)
+        axes[0].bar(pos, np.nan_to_num(smooth), width * 0.55, color=c, label=planner)
+        axes[1].bar(pos, np.nan_to_num(t_ms), width * 0.9, color=c, label=planner)
+    axes[0].set_title("Path cost: pale = raw planner path, solid = after smoothing")
+    axes[0].set_ylabel("path cost [rad]")
+    axes[1].set_title("Extra time spent smoothing (after planning)")
+    axes[1].set_ylabel("milliseconds")
+    for ax in axes:
+        ax.set_xticks(x)
+        ax.set_xticklabels(scenarios)
+        style(ax)
+    axes[0].legend(title="planner", fontsize=9)
+    method = main[0].get("smoothing", "")
+    fig.suptitle(f"Path smoothing ({method}): shortcutting + corner rounding, collision-checked", fontsize=11)
+    fig.tight_layout()
+    fig.savefig(out, dpi=150)
+    plt.close(fig)
+    return True
+
+
 # ---------------------------------------------------------------------------- table
 def write_table(runs, out):
     main = [r for r in runs if r["experiment"] == "main"]
-    lines = ["| scenario | planner | success | time [s] | first path [s] | path cost [rad] | tool path [m] | collision checks | nodes stored |",
-             "|---|---|---|---|---|---|---|---|---|"]
+    lines = ["| scenario | planner | success | time [s] | first path [s] | path cost [rad] | smoothed cost [rad] | tool path [m] | collision checks | nodes stored |",
+             "|---|---|---|---|---|---|---|---|---|---|"]
     for sc in dict.fromkeys(r["scenario"] for r in main):
         for planner in PLANNER_ORDER:
             g = [r for r in main if r["scenario"] == sc and r["label"] == planner]
@@ -264,6 +305,7 @@ def write_table(runs, out):
             lines.append(
                 f"| {sc} | {planner} | {len(ok)}/{len(g)} | {nanmean([r['time_s'] for r in g]):.2f} | "
                 f"{nanmean([r['first_solution_s'] for r in ok]):.2f} | {nanmean([r['path_cost_rad'] for r in ok]):.2f} | "
+                f"{nanmean([r.get('smoothed_cost_rad', float('nan')) for r in ok]):.2f} | "
                 f"{nanmean([r['tool_path_m'] for r in ok]):.2f} | {nanmean([r['collision_checks'] for r in g]):,.0f} | "
                 f"{nanmean([r['nodes_stored'] for r in g]):,.0f} |")
     text = "\n".join(lines).replace("nan", "-")
@@ -293,6 +335,7 @@ def main():
     plot_cost_vs_time(runs, os.path.join(plot_dir, "2_cost_vs_time.png"))
     made_sweep = plot_astar_sweep(runs, os.path.join(plot_dir, "3_astar_step_sweep.png"))
     plot_complexity(runs, os.path.join(plot_dir, "4_empirical_complexity.png"))
+    plot_smoothing(runs, os.path.join(plot_dir, "5_smoothing.png"))
     print(write_table(runs, os.path.join(plot_dir, "summary_table.md")))
     if not made_sweep:
         print("(no A* sweep in this run - use  python run_benchmark.py --astar-sweep 0.15 0.2 0.3 0.4)")
